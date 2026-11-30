@@ -171,6 +171,7 @@ float avgPhases, preAvgPhases;
 
 bool rCfState,yCfState,bCfState,ryCfState,ybCfState,brCfState,invCfState;
 volatile uint32_t rCfHighTime,yCfHighTime,bCfHighTime,ryCfHighTime,ybCfHighTime,brCfHighTime,invCfHighTime, rCfLowTime,yCfLowTime,bCfLowTime,ryCfLowTime,ybCfLowTime,brCfLowTime,invCfLowTime;
+volatile float lastRcur,lastRpow,lastYcur,lastYpow,lastBcur,lastBpow,lastUPScur,lastUPSpow;
 
 
 RTC_TimeTypeDef rtcTime;
@@ -499,7 +500,7 @@ void BLdataCollectionL1(void) {
 		powL1  = (tempPow / CALIB_POW1);
 		uartGoFlag = uartGoFlag | 0X0004;
 //	  				printf("powL1 = %.2f \r\n", powL1);
-		if (curL1 <= 0.03) {
+		if (curL1 <= 0.05 && powL1 < 0) {
 			powL1 = 0;
 		}
 
@@ -566,7 +567,7 @@ void BLdataCollectionL2(void) {
 		powL2  = (tempPow / CALIB_POW2);
 		uartGoFlag = uartGoFlag | 0X0040;
 		//	  				printf("powL2 = %.2f \r\n", powL2);
-		if (curL2 <= 0.03) {
+		if (curL2 <= 0.05 && powL2 < 0) {
 			powL2 = 0;
 		}
 	}
@@ -631,7 +632,7 @@ void BLdataCollectionL3(void) {
 		powL3  = (tempPow / CALIB_POW3);
 		uartGoFlag = uartGoFlag | 0X0400;
 //	  			printf("powL3 = %.2f \r\n", powL3);
-		if (curL3 <= 0.03) {
+		if (curL3 <= 0.05 && powL3 < 0) {
 			powL3 = 0;
 		}
 	}
@@ -692,7 +693,7 @@ void BLdataCollectionL4(void) {
 		powL4  = (tempPow / CALIB_POW4);
 		uartGoFlag = uartGoFlag | 0X4000;
 //	  			printf("powL4 = %.2f \r\n", powL4);
-		if (curL4 <= 0.04) {
+		if (curL4 <= 0.05 && powL4 < 0) {
 			powL4 = 0;
 		}
 	}
@@ -907,31 +908,37 @@ void SwitchoverManagement(){
 							rIncomingAuxRelayOff();
 						}
 						if (healthyYphase && healthyBphase && !yrAuxRelayState
-								&& !brAuxRelayState && !overloadAlertL1 && !rCfState && !ryCfState && !brCfState  && !invCfState) {		//prevention condition
+								&& !brAuxRelayState && !overloadAlertL1 && !overloadAlertL2 && !overloadAlertL3 && !rCfState && !ryCfState && !brCfState  && !invCfState) {	 //prevention condition
 							// choose any one of the phase with the help of the current
 							// with that phase ON the the Aux to the the R phase once
 							/*depends on the current Aux will switch over*/
-							if ((curL2 <= curL3) && !rCfState && !ryCfState && !brCfState  && !invCfState) {
+							if ((curL2 <= curL3) && ((curL2 + lastRcur) < overload[1])) {
 								yrAuxRelayTurnOn();
 
 
-							} else if ((curL3 < curL2) && !rCfState && !ryCfState && !brCfState  && !invCfState) {
+							} else if (((curL3 + lastRcur) < overload[2])) {
 								brAuxRelayTurnOn();
 
+							} else if ( ((curL2 + lastRcur) < overload[1])){
+								yrAuxRelayTurnOn();
 							}
 							// else {
 							// 	yrAuxRelayTurnOn();
 							// }
 						} else if(!overloadAlertL1) {
-							if (healthyYphase && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
+							if (healthyYphase && !overloadAlertL2 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
 								// ON the Y phase Aux to the R main once
-								yrAuxRelayTurnOn();
+								if(((curL2 + lastRcur) < overload[1])){
+									yrAuxRelayTurnOn();
+								}
 
 
-							} else if (healthyBphase && !yrAuxRelayState
+							} else if (healthyBphase && !overloadAlertL3 && !yrAuxRelayState
 									&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
 								// ON the B phase Aux to the R main once
-								brAuxRelayTurnOn();
+								if(((curL3 + lastRcur) < overload[2])){
+									brAuxRelayTurnOn();
+								}
 
 							} else {
 								//not to changeover the relay
@@ -968,27 +975,33 @@ void SwitchoverManagement(){
 							yIncomingAuxRelayOff();
 						}
 						if (healthyRphase && healthyBphase && !ryAuxRelayState
-								&& !byAuxRelayState && !overloadAlertL2  && !yCfState && !ryCfState && !ybCfState  && !invCfState) { 		//prevention condition
+								&& !byAuxRelayState && !overloadAlertL2 && !overloadAlertL1 && !overloadAlertL3 && !yCfState && !ryCfState && !ybCfState  && !invCfState) { 		//prevention condition
 							// choose any one of the phase with the help of the current
 							// with that phase ON the the Aux to the the R phase once
 							/*depends on the current Aux will switch over*/
-							if ((curL1 <= curL3) && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
+							if ((curL1 <= curL3) && ((curL1 + lastYcur) < overload[0])) {
 								ryAuxRelayTurnOn();
-							} else if ((curL3 < curL1) && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
+							} else if (((curL3 + lastYcur) < overload[2])) {
 								byAuxRelayTurnOn();
+							} else if ( ((curL1 + lastYcur) < overload[0])){
+								ryAuxRelayTurnOn();
 							}
 //							else {
 //								ryAuxRelayTurnOn();
 //							}
 
 						} else if(!overloadAlertL2){
-							if (healthyRphase && !ryAuxRelayState && !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
+							if (healthyRphase && !overloadAlertL1 && !ryAuxRelayState && !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
 								// ON the Y phase Aux to the R main once
-								ryAuxRelayTurnOn();
-							} else if (healthyBphase && !ryAuxRelayState
+								if(((curL1 + lastYcur) < overload[0])){
+									ryAuxRelayTurnOn();
+								}
+							} else if (healthyBphase && !overloadAlertL3 && !ryAuxRelayState
 									&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
 								// ON the B phase Aux to the R main once
-								byAuxRelayTurnOn();
+								if((curL3 + lastYcur) < overload[2]){
+									byAuxRelayTurnOn();
+								}
 							} else {
 								//not to change over the relay
 							}
@@ -1024,15 +1037,17 @@ void SwitchoverManagement(){
 						}else if(overloadAlertL3 && ((brCfState || rbAuxRelayState) || (ybCfState || ybAuxRelayState))){
 							bIncomingAuxRelayOff();
 						}
-						if (healthyRphase && healthyYphase && !rbAuxRelayState
+						if (healthyRphase && healthyYphase && !overloadAlertL1 && !overloadAlertL2 && !rbAuxRelayState
 								&& !ybAuxRelayState && !overloadAlertL3  && !bCfState && !brCfState && !ybCfState  && !invCfState) {		//prevention condition
 							// choose any one of the phase with the help of the current
 							// with that phase ON the the Aux to the the R phase once
 							/*depends on the current Aux will switch over*/
-							if ((curL1 <= curL2) && !bCfState && !brCfState && !ybCfState  && !invCfState) {
+							if ((curL1 <= curL2) && ((curL1 + lastBcur) < overload[0])) {
 								rbAuxRelayTurnOn();
-							} else if ((curL2 < curL1) && !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
+							} else if (((curL2 + lastBcur) < overload[1])) {
 								ybAuxRelayTurnOn();
+							} else if (((curL1 + lastBcur) < overload[0])){
+								rbAuxRelayTurnOn();
 							}
 //							else {
 //								rbAuxRelayTurnOn();
@@ -1040,13 +1055,17 @@ void SwitchoverManagement(){
 
 
 						} else if(!overloadAlertL3) {
-							if (healthyRphase && !rbAuxRelayState && !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
+							if (healthyRphase && !overloadAlertL1 && !rbAuxRelayState && !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
 								// ON the Y phase Aux to the R main once
-								rbAuxRelayTurnOn();
-							} else if (healthyYphase && !rbAuxRelayState
+								if(((curL1 + lastBcur) < overload[0])){
+									rbAuxRelayTurnOn();
+								}
+							} else if (healthyYphase && !overloadAlertL2 && !rbAuxRelayState
 									&& !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
 								// ON the B phase Aux to the R main once
-								ybAuxRelayTurnOn();
+								if((curL2 + lastBcur) < overload[1]){
+									ybAuxRelayTurnOn();
+								}
 							} else {
 								//not to change over the relay
 							}
@@ -1071,8 +1090,8 @@ void SwitchoverManagement(){
 
 					}
 
-				if(healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !healthyRphase && !healthyYphase && !healthyBphase && !rMainRelayState && !yMainRelayState && !bMainRelayState && !rCfState && !yCfState && !bCfState && !ryCfState && !ybCfState && !brCfState){
-					if(!invCfState){
+	if (healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !healthyRphase && !healthyYphase && !healthyBphase && !rMainRelayState && !yMainRelayState && !bMainRelayState && !rCfState && !yCfState && !bCfState && !ryCfState && !ybCfState && !brCfState){
+					if(!invCfState && ((lastRpow+lastYpow+lastBpow) < powerLimit4)){
 						upsAuxRelayOff();
 						upsMainRelayOn();
 					}
@@ -1244,6 +1263,60 @@ enum contactorStatus PhysicalFailFaultFinder() {
 
 }
 
+void phaseLastStoringValue() {
+	static uint32_t rZcOccurTime, yZcOccurTime, bZcOccurTime, invZcOccurTime;
+	static uint8_t rZcPrevState, yZcPrevState, bZcPrevState, invZcPrevState;
+
+	bool rZcCurState = (HAL_GPIO_ReadPin(R_ZX_GPIO_Port, R_ZX_Pin));
+	bool yZcCurState = (HAL_GPIO_ReadPin(Y_ZX_GPIO_Port, Y_ZX_Pin));
+	bool bZcCurState = (HAL_GPIO_ReadPin(B_ZX_GPIO_Port, B_ZX_Pin));
+	bool invZcCurState = (HAL_GPIO_ReadPin(UPS_ZX_GPIO_Port, UPS_ZX_Pin));
+
+	if (rZcPrevState != rZcCurState) {
+		rZcOccurTime = HAL_GetTick();
+	}
+	if (yZcPrevState != yZcCurState) {
+		yZcOccurTime = HAL_GetTick();
+	}
+	if (bZcPrevState != bZcCurState) {
+		bZcOccurTime = HAL_GetTick();
+	}
+	if (invZcPrevState != invZcCurState) {
+		invZcOccurTime = HAL_GetTick();
+	}
+
+	if ((HAL_GetTick() - rZcOccurTime) <= 40) {
+		if (healthyRphase && !ryAuxRelayState && !rbAuxRelayState) {
+			lastRcur = curL1;
+			lastRpow = powL1;
+		}
+	}
+	if ((HAL_GetTick() - yZcOccurTime) <= 40) {
+		if (healthyYphase && !yrAuxRelayState && !ybAuxRelayState) {
+			lastYcur = curL2;
+			lastYpow = powL2;
+		}
+	}
+	if ((HAL_GetTick() - bZcOccurTime) <= 40) {
+		if (healthyBphase && !brAuxRelayState && !byAuxRelayState) {
+			lastBcur = curL3;
+			lastBpow = powL3;
+		}
+	}
+	if ((HAL_GetTick() - invZcOccurTime) <= 40) {
+		if (healthyUPS) {
+			lastUPScur = curL4;
+			lastUPSpow = powL4;
+		}
+	}
+
+	rZcPrevState = rZcCurState;
+	yZcPrevState = yZcCurState;
+	bZcPrevState = bZcCurState;
+	invZcPrevState = invZcCurState;
+
+}
+
 
 /* USER CODE END 0 */
 
@@ -1372,7 +1445,10 @@ int main(void)
 
 	  	overloadMonitoring();
 
+		phaseLastStoringValue();
+
 	  	SwitchoverManagement();
+
 
 
 
