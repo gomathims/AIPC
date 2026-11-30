@@ -188,6 +188,7 @@ void SysTick_Handler(void)
   /* USER CODE END SysTick_IRQn 0 */
   HAL_IncTick();
   /* USER CODE BEGIN SysTick_IRQn 1 */
+  zeroCrossSample();  // 1 kHz zero-cross edge detection for L1/L2/L3
 
   /* USER CODE END SysTick_IRQn 1 */
 }

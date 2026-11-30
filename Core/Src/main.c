@@ -723,13 +723,37 @@ void storingProtectionValue() {
   /*End of this individual function*/
 }
 
+/* Zero-cross supervision of L1/L2/L3 (polled at 1 kHz from SysTick).
+   EXTI can't be used: R_ZX (PC3) and B_ZX (PA3) share EXTI line 3. */
+#define ZX_LOSS_MS 20U  // no zero-cross edge for more than 20 ms -> power lost on that line
+
+volatile uint32_t lastZxEdgeTick[3];  // per line: time of the last zero-cross edge
+
+void zeroCrossSample(void) {
+  static uint8_t prevZx[3];
+  uint8_t nowZx[3] = {HAL_GPIO_ReadPin(R_ZX_GPIO_Port, R_ZX_Pin),
+                      HAL_GPIO_ReadPin(Y_ZX_GPIO_Port, Y_ZX_Pin),
+                      HAL_GPIO_ReadPin(B_ZX_GPIO_Port, B_ZX_Pin)};
+  uint32_t now = HAL_GetTick();
+
+  for (uint8_t i = 0; i < 3; i++) {
+    if (nowZx[i] != prevZx[i]) lastZxEdgeTick[i] = now;
+    prevZx[i] = nowZx[i];
+  }
+}
+
+/* line: 0 = L1, 1 = L2, 2 = L3 */
+static bool lineAcPresent(uint8_t line) {
+  return (HAL_GetTick() - lastZxEdgeTick[line]) <= ZX_LOSS_MS;
+}
+
 void phaseHealthCheck() {
-  /*Phase health check */
-  healthyRphase = ((voltL1 > voltLow[0]) && (voltL1 < voltHigh[0])) ? 1 : 0;
+  /*Phase health check: voltage in range (BL0939) AND zero-cross present (fast loss detection) */
+  healthyRphase = ((voltL1 > voltLow[0]) && (voltL1 < voltHigh[0]) && lineAcPresent(0)) ? 1 : 0;
 
-  healthyYphase = ((voltL2 > voltLow[1]) && (voltL2 < voltHigh[1])) ? 1 : 0;
+  healthyYphase = ((voltL2 > voltLow[1]) && (voltL2 < voltHigh[1]) && lineAcPresent(1)) ? 1 : 0;
 
-  healthyBphase = ((voltL3 > voltLow[2]) && (voltL3 < voltHigh[2])) ? 1 : 0;
+  healthyBphase = ((voltL3 > voltLow[2]) && (voltL3 < voltHigh[2]) && lineAcPresent(2)) ? 1 : 0;
 
   healthyUPS = ((voltL4 > voltLow[3]) && (voltL4 < voltHigh[3])) ? 1 : 0;
 
@@ -867,19 +891,25 @@ void overloadMonitoring() {
 
 /*Load estimation per output phase (CTs are on the input lines L1/L2/L3)*/
 #define LOAD_HEADROOM_FACTOR \
-  0.90f                         // use at most 90% of the line's overload limit
-#define LOAD_DECAY_ALPHA 0.01f  // slow decay per loop when the load drops
+  0.90f                         // use at most 90% of a line's / the UPS limit
+#define BL_LAG_MS \
+  500U  // > BL0939 RMS update (400 ms): a sample is accepted only if the line
+        // stayed good this long after it was taken
 #define LOAD_SETTLE_MS \
   2000U  // max time to wait for a newly switched load to show up on the CT
 
 enum { OUT_R = 0, OUT_Y, OUT_B };
 enum { LINE_L1 = 0, LINE_L2, LINE_L3 };
 
-float outLoad[3];                         // estimated load of R/Y/B outputs (A)
-static float pendingLoadTobeMeasured[3];  // load just switched onto a line, not
-                                          // yet seen by its CT
-static float pendingBase[3];  // line current at the moment the pending load was
-                              // switched on
+/* Learned load of each OUTPUT (indexed by OUT_R/OUT_Y/OUT_B, not by line) */
+float outCurrent[3];  // A
+float outPower[3];    // W (active power)
+
+/* Load just switched onto a LINE (indexed by LINE_L1/L2/L3), not yet seen by its CT */
+static float pendingCurrentTobeMeasured[3];  // A
+static float pendingPowerTobeMeasured[3];    // W
+static float pendingBaseCurrent[3];  // line current when the pending load was switched on
+static float pendingBasePower[3];    // line power when the pending load was switched on
 static uint32_t pendingTime[3];
 
 /* Is 'line' currently feeding 'out'? (xyAux = source line x -> output y) */
@@ -905,6 +935,14 @@ static float lineCurrent(uint8_t line) {
   return (line == LINE_L1) ? curL1 : (line == LINE_L2) ? curL2 : curL3;
 }
 
+static float linePower(uint8_t line) {
+  return (line == LINE_L1) ? powL1 : (line == LINE_L2) ? powL2 : powL3;
+}
+
+static float lineVoltage(uint8_t line) {
+  return (line == LINE_L1) ? voltL1 : (line == LINE_L2) ? voltL2 : voltL3;
+}
+
 #define OUT_NONE (-1)
 
 /* Returns the one output (OUT_R/OUT_Y/OUT_B) that 'line' is feeding.
@@ -921,62 +959,118 @@ static int8_t soleOutputOf(uint8_t line) {
   return OUT_NONE;
 }
 
-/* Part of the pending load the CT does not show yet:
-   pending minus the rise in line current since it was switched on */
-static float pendingRemaining(uint8_t line) {
-  if (!pendingTime[line]) return 0;
-  float seen = lineCurrent(line) - pendingBase[line];
+/* Part of a pending value the CT does not show yet: pending minus the rise
+   in the measured value since the load was switched on */
+static float remainingOf(float pending, float base, float now) {
+  float seen = now - base;
   if (seen < 0) seen = 0;
-  float remaining = pendingLoadTobeMeasured[line] - seen;
+  float remaining = pending - seen;
   return (remaining > 0) ? remaining : 0;
 }
+
+static float pendingCurrentRemaining(uint8_t line) {
+  if (!pendingTime[line]) return 0;
+  return remainingOf(pendingCurrentTobeMeasured[line], pendingBaseCurrent[line],
+                     lineCurrent(line));
+}
+
+static float pendingPowerRemaining(uint8_t line) {
+  if (!pendingTime[line]) return 0;
+  return remainingOf(pendingPowerTobeMeasured[line], pendingBasePower[line],
+                     linePower(line));
+}
+
+/* Sample waiting to be confirmed, per LINE */
+static float sampleCurrent[3], samplePower[3];
+static uint32_t sampleTick[3];
+static int8_t sampleOut[3] = {OUT_NONE, OUT_NONE, OUT_NONE};  // output the sample belongs to
 
 /* Call every loop, after phaseHealthCheck() */
 void loadEstimation(void) {
   const bool healthy[3] = {healthyRphase, healthyYphase, healthyBphase};
 
   for (uint8_t line = 0; line < 3; line++) {
-    /* pending is done once the CT shows it, or at the latest after
+    /* pending is done once the CT shows the power, or at the latest after
      * LOAD_SETTLE_MS */
     if (pendingTime[line] &&
-        ((pendingRemaining(line) <= 0) ||
+        ((pendingPowerRemaining(line) <= 0) ||
          ((HAL_GetTick() - pendingTime[line]) >= LOAD_SETTLE_MS))) {
-      pendingLoadTobeMeasured[line] = 0;
+      pendingCurrentTobeMeasured[line] = 0;
+      pendingPowerTobeMeasured[line] = 0;
       pendingTime[line] = 0;
     }
 
-    if (!healthy[line]) continue;  // freeze: never learn from a failing line
-    if (pendingTime[line])
-      continue;  // still settling: CT reading lags, don't learn
+    /* line is usable for learning: healthy (voltage + zero-cross), not
+       settling after a switch, and feeding exactly one output */
+    bool good = healthy[line] && !pendingTime[line];
+    int8_t out = good ? soleOutputOf(line) : OUT_NONE;
 
-    int8_t out = soleOutputOf(line);
-    if (out == OUT_NONE) continue;  // nothing or shared: keep last estimate
+    if (out == OUT_NONE) {
+      sampleOut[line] = OUT_NONE;  // drop the unconfirmed sample, keep last confirmed values
+      continue;
+    }
 
-    /* the whole line current belongs to this one output */
-    float measured = lineCurrent(line);
-    if (measured > outLoad[out]) {
-      outLoad[out] = measured;  // load rose: take it immediately
-    } else {
-      outLoad[out] +=
-          LOAD_DECAY_ALPHA *
-          (measured - outLoad[out]);  // load fell: drift down slowly
+    uint32_t now = HAL_GetTick();
+    bool sampleDue = (now - sampleTick[line]) >= BL_LAG_MS;
+
+    /* line stayed good for BL_LAG_MS after the sample: it was not taken
+       during a failure, so accept it as this output's load */
+    if (sampleOut[line] == out && sampleDue) {
+      outCurrent[out] = sampleCurrent[line];
+      outPower[out] = samplePower[line];
+    }
+
+    /* take a new sample (first one, output changed, or previous one used) */
+    if (sampleOut[line] != out || sampleDue) {
+      sampleCurrent[line] = lineCurrent(line);
+      samplePower[line] = linePower(line);
+      sampleTick[line] = now;
+      sampleOut[line] = out;
     }
   }
   /*End of this individual function*/
 }
 
-static float lineHeadroom(uint8_t line) {
-  return overload[line] * LOAD_HEADROOM_FACTOR -
-         (lineCurrent(line) + pendingRemaining(line));
+/* Power a line can still take. The line limit is the overload current at
+   the line's present voltage. Power is the switching criterion. */
+static float linePowerHeadroom(uint8_t line) {
+  return overload[line] * lineVoltage(line) * LOAD_HEADROOM_FACTOR -
+         (linePower(line) + pendingPowerRemaining(line));
 }
 
-static void commitLoad(uint8_t line, float amps) {
+/* Current a line can still take (the line overload trip is on current) */
+static float lineCurrentHeadroom(uint8_t line) {
+  return overload[line] * LOAD_HEADROOM_FACTOR -
+         (lineCurrent(line) + pendingCurrentRemaining(line));
+}
+
+/* Can 'line' take the load of output 'out'? Power decides; the current check
+   stops a low power-factor load from tripping the line's current overload. */
+static bool lineCanTake(uint8_t line, uint8_t out) {
+  return (linePowerHeadroom(line) >= outPower[out]) &&
+         (lineCurrentHeadroom(line) >= outCurrent[out]);
+}
+
+/* Record that output 'out' has just been switched onto 'line' */
+static void commitLoad(uint8_t line, uint8_t out) {
   if (!pendingTime[line]) {
-    pendingBase[line] =
-        lineCurrent(line);  // reference before this load appears
+    pendingBaseCurrent[line] = lineCurrent(line);  // reference before this load appears
+    pendingBasePower[line] = linePower(line);
   }
-  pendingLoadTobeMeasured[line] += amps;
+  pendingCurrentTobeMeasured[line] += outCurrent[out];
+  pendingPowerTobeMeasured[line] += outPower[out];
   pendingTime[line] = HAL_GetTick();
+}
+
+/* Can the UPS take the combined R+Y+B load? Uses the per-output loads learned
+   while on grid (frozen during the outage). Power decides (powerLimit4);
+   the current check keeps it below the UPS overload trip (overload[3]). */
+static bool upsCanTakeLoad(void) {
+  float watts = outPower[OUT_R] + outPower[OUT_Y] + outPower[OUT_B];
+  float amps = outCurrent[OUT_R] + outCurrent[OUT_Y] + outCurrent[OUT_B];
+
+  return (watts <= powerLimit4 * LOAD_HEADROOM_FACTOR) &&
+         (amps <= overload[3] * LOAD_HEADROOM_FACTOR);
 }
 
 void SwitchoverManagement() {
@@ -987,7 +1081,6 @@ void SwitchoverManagement() {
   bool l1Ok = healthyRphase && !overloadAlertL1 && !lineAuxDropped[LINE_L1];
   bool l2Ok = healthyYphase && !overloadAlertL2 && !lineAuxDropped[LINE_L2];
   bool l3Ok = healthyBphase && !overloadAlertL3 && !lineAuxDropped[LINE_L3];
-  float need;
   bool useA, useB;
 
   /*---------------- R output (L1 main, L2 via yrAux, L3 via brAux)
@@ -1023,17 +1116,16 @@ void SwitchoverManagement() {
         brAuxRelayTurnOff();
       } else if (!yrAuxRelayState && !brAuxRelayState && !rCfState &&
                  !ryCfState && !brCfState && !invCfState) {
-        need = outLoad[OUT_R];
-        useA = l2Ok && (lineHeadroom(LINE_L2) >= need);
-        useB = l3Ok && (lineHeadroom(LINE_L3) >= need);
+        useA = l2Ok && lineCanTake(LINE_L2, OUT_R);
+        useB = l3Ok && lineCanTake(LINE_L3, OUT_R);
 
         if (useA &&
-            (!useB || (lineHeadroom(LINE_L2) >= lineHeadroom(LINE_L3)))) {
+            (!useB || (linePowerHeadroom(LINE_L2) >= linePowerHeadroom(LINE_L3)))) {
           yrAuxRelayTurnOn();
-          commitLoad(LINE_L2, need);
+          commitLoad(LINE_L2, OUT_R);
         } else if (useB) {
           brAuxRelayTurnOn();
-          commitLoad(LINE_L3, need);
+          commitLoad(LINE_L3, OUT_R);
         }
         /* else: no healthy line has room -> R stays off rather than tripping
          * another line */
@@ -1048,7 +1140,7 @@ void SwitchoverManagement() {
         rIncomingAuxRelayOff();
       } else {
         rMainRelayTurnOn();
-        commitLoad(LINE_L1, outLoad[OUT_R]);
+        commitLoad(LINE_L1, OUT_R);
       }
     }
   }
@@ -1082,17 +1174,16 @@ void SwitchoverManagement() {
         byAuxRelayTurnOff();
       } else if (!ryAuxRelayState && !byAuxRelayState && !yCfState &&
                  !ryCfState && !ybCfState && !invCfState) {
-        need = outLoad[OUT_Y];
-        useA = l1Ok && (lineHeadroom(LINE_L1) >= need);
-        useB = l3Ok && (lineHeadroom(LINE_L3) >= need);
+        useA = l1Ok && lineCanTake(LINE_L1, OUT_Y);
+        useB = l3Ok && lineCanTake(LINE_L3, OUT_Y);
 
         if (useA &&
-            (!useB || (lineHeadroom(LINE_L1) >= lineHeadroom(LINE_L3)))) {
+            (!useB || (linePowerHeadroom(LINE_L1) >= linePowerHeadroom(LINE_L3)))) {
           ryAuxRelayTurnOn();
-          commitLoad(LINE_L1, need);
+          commitLoad(LINE_L1, OUT_Y);
         } else if (useB) {
           byAuxRelayTurnOn();
-          commitLoad(LINE_L3, need);
+          commitLoad(LINE_L3, OUT_Y);
         }
         /* else: no healthy line has room -> Y stays off */
       }
@@ -1106,7 +1197,7 @@ void SwitchoverManagement() {
         yIncomingAuxRelayOff();
       } else {
         yMainRelayTurnOn();
-        commitLoad(LINE_L2, outLoad[OUT_Y]);
+        commitLoad(LINE_L2, OUT_Y);
       }
     }
   }
@@ -1140,17 +1231,16 @@ void SwitchoverManagement() {
         ybAuxRelayTurnOff();
       } else if (!rbAuxRelayState && !ybAuxRelayState && !bCfState &&
                  !brCfState && !ybCfState && !invCfState) {
-        need = outLoad[OUT_B];
-        useA = l1Ok && (lineHeadroom(LINE_L1) >= need);
-        useB = l2Ok && (lineHeadroom(LINE_L2) >= need);
+        useA = l1Ok && lineCanTake(LINE_L1, OUT_B);
+        useB = l2Ok && lineCanTake(LINE_L2, OUT_B);
 
         if (useA &&
-            (!useB || (lineHeadroom(LINE_L1) >= lineHeadroom(LINE_L2)))) {
+            (!useB || (linePowerHeadroom(LINE_L1) >= linePowerHeadroom(LINE_L2)))) {
           rbAuxRelayTurnOn();
-          commitLoad(LINE_L1, need);
+          commitLoad(LINE_L1, OUT_B);
         } else if (useB) {
           ybAuxRelayTurnOn();
-          commitLoad(LINE_L2, need);
+          commitLoad(LINE_L2, OUT_B);
         }
         /* else: no healthy line has room -> B stays off */
       }
@@ -1164,7 +1254,7 @@ void SwitchoverManagement() {
         bIncomingAuxRelayOff();
       } else {
         bMainRelayTurnOn();
-        commitLoad(LINE_L3, outLoad[OUT_B]);
+        commitLoad(LINE_L3, OUT_B);
       }
     }
   }
@@ -1172,7 +1262,9 @@ void SwitchoverManagement() {
   if (healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !healthyRphase &&
       !healthyYphase && !healthyBphase && !rMainRelayState &&
       !yMainRelayState && !bMainRelayState && !rCfState && !yCfState &&
-      !bCfState && !ryCfState && !ybCfState && !brCfState) {
+      !bCfState && !ryCfState && !ybCfState && !brCfState &&
+      (upsMainRelayState || upsCanTakeLoad())) {  // check load only before switching on;
+                                                  // once on, L4 overload/overpower protect it
     if (!invCfState) {
       if (upsAuxRelayState)
         upsAuxRelayOff();

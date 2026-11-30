@@ -1,0 +1,291 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Load Estimation Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: single reading column; each section = short explanation + its diagram, function reference table at the end */
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --fg: #1c2321;
+  --muted: #5b6763;
+  --line: #d7dcd9;
+  --accent: #0f7a5c;      /* busbar green */
+  --accent-soft: #e2f1eb;
+  --warn: #a35a00;
+  --warn-soft: #fbefdc;
+  --font-display: "Space Grotesk", "IBM Plex Sans", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121716; --surface: #1a2120; --fg: #e4ebe8; --muted: #9aa8a3; --line: #2e3836;
+    --accent: #4cc39b; --accent-soft: #173229; --warn: #e7a54a; --warn-soft: #33270f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121716; --surface: #1a2120; --fg: #e4ebe8; --muted: #9aa8a3; --line: #2e3836;
+  --accent: #4cc39b; --accent-soft: #173229; --warn: #e7a54a; --warn-soft: #33270f;
+  color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.6;
+}
+.wrap {
+  max-width: 920px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 64px;
+  display: flex; flex-direction: column; gap: 40px;
+}
+header { display: flex; flex-direction: column; gap: 10px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-family: var(--font-display); font-weight: 600; font-size: clamp(28px, 5vw, 38px); line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 600; font-size: 22px; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lead { color: var(--muted); font-size: 16px; }
+section { display: flex; flex-direction: column; gap: 14px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.9em; }
+p code, li code, td code { background: var(--accent-soft); color: var(--fg); padding: 1px 5px; border-radius: 4px; }
+.diagram {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 16px; overflow-x: auto;
+}
+.diagram pre.mermaid { margin: 0; background: transparent; text-align: center; }
+ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; }
+.note {
+  border-left: 3px solid var(--warn); background: var(--warn-soft);
+  padding: 10px 14px; border-radius: 0 8px 8px 0; max-width: 72ch;
+}
+.tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--font-mono); font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+tr:last-child td { border-bottom: none; }
+td:first-child { white-space: nowrap; font-family: var(--font-mono); font-size: 13px; }
+.timeline { font-variant-numeric: tabular-nums; }
+.timeline td:first-child { color: var(--accent); }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">AIPC firmware · main.c</span>
+    <h1>Load Estimation Map</h1>
+    <p class="lead">How the controller learns the load of each output (R, Y, B), and how the switchover and UPS logic use it. CTs sit on the input lines L1/L2/L3, so the code learns an output's load only when one line feeds that output alone.</p>
+  </header>
+
+  <section>
+    <h2>Where it runs</h2>
+    <p>The zero-cross check runs in the 1 ms SysTick interrupt. Everything else runs once per pass of the main loop, in this order. <code>loadEstimation()</code> needs the health flags, so it runs after <code>phaseHealthCheck()</code>.</p>
+    <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  subgraph ISR["SysTick interrupt, every 1 ms"]
+    ZX["zeroCrossSample()<br/>reads R_ZX / Y_ZX / B_ZX"] --> T["lastZxEdgeTick[line]<br/>= time of last edge"]
+  end
+  subgraph LOOP["Main loop, every pass"]
+    BL["BLdataCollectionL1..L4()<br/>curLx, powLx, voltLx"] --> FB["feedbackHandler()<br/>contactor feedback"]
+    FB --> PH["phaseHealthCheck()<br/>healthy = voltage in range<br/>AND lineAcPresent()"]
+    PH --> LE["loadEstimation()<br/>learns outCurrent[] / outPower[]"]
+    LE --> OM["overloadMonitoring()"]
+    OM --> SM["SwitchoverManagement()<br/>uses lineCanTake(), commitLoad(),<br/>upsCanTakeLoad()"]
+  end
+  T -. "no edge for more than 20 ms<br/>means power lost" .-> PH
+</pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Inside loadEstimation(), for each line</h2>
+    <p>The function loops over L1, L2 and L3. For each line it first ends any settling period after a switch, then decides whether the line's reading can be trusted, and finally confirms or takes a sample.</p>
+    <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  S(["for line = L1, L2, L3"]) --> P1{"Settling after a switch?<br/>pendingTime[line] set"}
+  P1 -- yes --> P2{"CT shows the switched power<br/>pendingPowerRemaining() = 0<br/>OR 2 s passed"}
+  P2 -- yes --> P3["Clear pending<br/>pendingTime = 0"]
+  P2 -- no --> G
+  P3 --> G
+  P1 -- no --> G{"Line good?<br/>healthy AND not settling"}
+  G -- no --> D["Drop waiting sample<br/>sampleOut = OUT_NONE<br/>keep last confirmed load"]
+  G -- yes --> SO{"soleOutputOf(line)<br/>feeds exactly one output?"}
+  SO -- "no: none or shared" --> D
+  SO -- "yes: out = R / Y / B" --> C{"Waiting sample is for this output<br/>AND 500 ms old?"}
+  C -- yes --> A["Confirm it<br/>outCurrent[out] = sampleCurrent<br/>outPower[out] = samplePower"]
+  C -- no --> N
+  A --> N{"No sample yet, output changed,<br/>or sample just used?"}
+  N -- yes --> TS["Take new sample<br/>lineCurrent(), linePower(), now"]
+  N -- no --> E(["next line"])
+  TS --> E
+  D --> E
+</pre>
+    </div>
+    <ul>
+      <li><strong>Why wait 500 ms (<code>BL_LAG_MS</code>):</strong> the BL0939 averages over 400 ms. A sample is accepted only if the line stayed good for 500 ms after it was taken, so a reading from a line that was already failing is never accepted.</li>
+      <li><strong>When a line goes bad:</strong> the waiting sample is dropped, and <code>outPower[]</code> keeps the last confirmed value from before the failure. That value is what the switchover checks against the target line.</li>
+      <li><strong>Indexing:</strong> samples are stored per <em>line</em>, while <code>outCurrent[]</code> / <code>outPower[]</code> are per <em>output</em>. When L1 feeds only Y through ryAux, L1's reading goes into <code>outPower[OUT_Y]</code>.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Worked example: R on L1, then L1 fails</h2>
+    <div class="tablewrap">
+      <table class="timeline">
+        <thead><tr><th>Time</th><th>What happens</th><th>outPower[R]</th></tr></thead>
+        <tbody>
+          <tr><td>0 ms</td><td>L1 good, R main on. Sample taken: 1800 W.</td><td>old value</td></tr>
+          <tr><td>500 ms</td><td>L1 stayed good, so 1800 W is confirmed. New sample: 1820 W.</td><td>1800 W</td></tr>
+          <tr><td>700 ms</td><td>L1 blackout. The BL0939 reading starts falling.</td><td>1800 W</td></tr>
+          <tr><td>720 ms</td><td>No zero-cross for 20 ms, so the line is unhealthy. The 1820 W sample is dropped.</td><td>1800 W, kept</td></tr>
+          <tr><td>later</td><td>Switchover moves R to the line where 1800 W fits and the most power room is left.</td><td>1800 W</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>How the switchover uses the estimates</h2>
+    <p>These helpers are called from <code>SwitchoverManagement()</code>. Power decides whether a line can take an output's load. A second check on current guards the line's overload trip, which is set in amps.</p>
+    <div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  SM["SwitchoverManagement()"] --> CT["lineCanTake(line, out)"]
+  SM --> PHR["linePowerHeadroom(line)<br/>picks the line with more room"]
+  SM --> CL["commitLoad(line, out)<br/>after a relay turns on"]
+  SM --> UPS["upsCanTakeLoad()<br/>before UPS main turns on"]
+
+  CT --> PHR2["linePowerHeadroom(line) &ge; outPower[out]"]
+  CT --> CHR["lineCurrentHeadroom(line) &ge; outCurrent[out]"]
+
+  PHR2 --> PPR["pendingPowerRemaining(line)"]
+  CHR --> PCR["pendingCurrentRemaining(line)"]
+  PPR --> RO["remainingOf(pending, base, now)<br/>pending minus what the CT already shows"]
+  PCR --> RO
+
+  CL --> PEND["pendingBase... = line reading now (first commit only)<br/>pending... += outCurrent / outPower of out<br/>pendingTime = now"]
+  UPS --> SUM["sum of outPower[R,Y,B] &le; 90% of powerLimit4<br/>sum of outCurrent[R,Y,B] &le; 90% of overload[3]"]
+</pre>
+    </div>
+    <p class="note">The headroom formula is <code>limit × 0.9 − (live reading + pending still not on the CT)</code>. Pending load stops it from putting two outputs onto the same line before the CT has caught up with the first.</p>
+  </section>
+
+  <section>
+    <h2>Function reference</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Function</th><th>Returns / does</th><th>Called by</th></tr></thead>
+        <tbody>
+          <tr><td>zeroCrossSample()</td><td>Records the time of each zero-cross edge per line</td><td>SysTick_Handler, every 1 ms</td></tr>
+          <tr><td>lineAcPresent(line)</td><td>true if an edge was seen in the last 20 ms</td><td>phaseHealthCheck()</td></tr>
+          <tr><td>lineFeeds(line, out)</td><td>Relay state of the relay joining that line to that output</td><td>soleOutputOf()</td></tr>
+          <tr><td>soleOutputOf(line)</td><td>The one output the line feeds, or OUT_NONE</td><td>loadEstimation()</td></tr>
+          <tr><td>lineCurrent / linePower / lineVoltage</td><td>curLx / powLx / voltLx for a line index</td><td>everything below</td></tr>
+          <tr><td>remainingOf(p, base, now)</td><td>Pending amount the CT doesn't show yet, never below 0</td><td>pending…Remaining()</td></tr>
+          <tr><td>pendingPowerRemaining(line)</td><td>Switched-on power not yet visible on the CT</td><td>loadEstimation(), linePowerHeadroom()</td></tr>
+          <tr><td>pendingCurrentRemaining(line)</td><td>Switched-on current not yet visible on the CT</td><td>lineCurrentHeadroom()</td></tr>
+          <tr><td>loadEstimation()</td><td>Updates outCurrent[] / outPower[]; clears settled pending load</td><td>main loop</td></tr>
+          <tr><td>linePowerHeadroom(line)</td><td>Power the line can still take (W)</td><td>lineCanTake(), SwitchoverManagement()</td></tr>
+          <tr><td>lineCurrentHeadroom(line)</td><td>Current the line can still take (A)</td><td>lineCanTake()</td></tr>
+          <tr><td>lineCanTake(line, out)</td><td>true if both power and current fit</td><td>SwitchoverManagement()</td></tr>
+          <tr><td>commitLoad(line, out)</td><td>Records an output's load as pending on a line</td><td>SwitchoverManagement(), after a turn-on</td></tr>
+          <tr><td>upsCanTakeLoad()</td><td>true if the combined R+Y+B load fits the UPS</td><td>UPS section of SwitchoverManagement()</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<!--claude-mermaid-runtime-begin:3847-->
+<style>.mermaid-diagram{margin-block:4px}.mermaid-diagram svg{display:block;margin:0 auto;max-width:100%;height:auto}</style>
+<script src="/_runtime/mermaid-11.16.1.min.js"></script>
+<script>(function(){
+var CFG={"palettes":{"light":{"surface":"#f4efe4","text":"#42392e","line":"#8a7f6d","border":"#7a6c52","bg":"#fffdf8"},"dark":{"surface":"#262b34","text":"#f2f3f5","line":"#a8adb8","border":"#9aa4b8","bg":"#1f232b"}}};
+if(typeof mermaid==='undefined')return;
+var pres=Array.prototype.slice.call(document.querySelectorAll('pre.mermaid')).filter(function(p){if(p.hasAttribute('data-claude-mermaid-claimed'))return false;p.setAttribute('data-claude-mermaid-claimed','1');return true;});
+if(!pres.length)return;
+var mq=window.matchMedia?window.matchMedia('(prefers-color-scheme: dark)'):null;
+var root=document.documentElement;
+function source(el){
+var out='';
+for(var n=el.firstChild;n;n=n.nextSibling){
+if(n.nodeType===3)out+=n.data;
+else if(n.nodeName==='BR')out+='<br>';
+else if(n.nodeType===1)out+=(out.slice(-1)==='<'&&n.textContent[0]==='>'?'<'+n.localName+'>':'')+source(n);
+}
+return out;
+}
+var items=pres.map(function(pre){
+var mount=document.createElement('div');mount.className='mermaid-diagram';
+return {pre:pre,mount:mount,src:source(pre),text:pre.textContent};
+});
+var seq=0;
+var renderGen=0;
+var lastKey='';
+function pageBg(fallback){
+var els=[document.body,document.documentElement];
+for(var i=0;i<els.length;i++){
+var c=els[i]&&getComputedStyle(els[i]).backgroundColor;
+if(c&&c!=='transparent'&&c!=='rgba(0, 0, 0, 0)')return c;
+}
+return fallback;
+}
+function render(){
+var theme=root.getAttribute('data-theme');
+var dark=theme==='dark'||(!!(mq&&mq.matches)&&theme!=='light');
+var pal=dark?CFG.palettes.dark:CFG.palettes.light;
+var bg=pageBg(pal.bg);
+var key=(dark?'d':'l')+'|'+bg;
+if(key===lastKey)return;
+lastKey=key;
+var gen=++renderGen;
+var font=getComputedStyle(document.body).fontFamily||'sans-serif';
+var nat={useMaxWidth:false};
+mermaid.initialize({
+startOnLoad:false,securityLevel:'strict',theme:'base',
+flowchart:nat,sequence:nat,er:nat,state:nat,class:nat,pie:nat,
+gantt:nat,journey:nat,timeline:nat,gitGraph:nat,mindmap:nat,xyChart:nat,
+quadrantChart:nat,sankey:nat,c4:nat,requirement:nat,block:nat,
+packet:nat,kanban:nat,architecture:nat,radar:nat,
+themeVariables:{background:bg,mainBkg:pal.surface,primaryColor:pal.surface,
+primaryTextColor:pal.text,lineColor:pal.line,primaryBorderColor:pal.border,
+nodeBorder:pal.border,clusterBorder:pal.border,edgeLabelBackground:bg,
+clusterBkg:'rgba(127,127,127,0.07)',titleColor:pal.text,
+darkMode:dark,rowOdd:bg,rowEven:'rgba(127,127,127,0.07)',
+attributeBackgroundColorOdd:bg,attributeBackgroundColorEven:'rgba(127,127,127,0.07)',
+fontSize:'16px',fontFamily:font},
+themeCSS:'.node rect, .node circle, .node polygon, .node path, .cluster rect { stroke-width: 2px; }'
+});
+items.forEach(function(it){
+var id='claude-mermaid-'+seq++;
+mermaid.render(id,it.src).catch(function(e){
+if(it.src===it.text)throw e;
+return mermaid.render(id,it.text);
+}).then(function(r){
+if(gen!==renderGen)return;
+var prev=it.pre.previousElementSibling;
+if(prev&&prev.className==='mermaid-diagram'&&prev!==it.mount)return;
+it.mount.innerHTML=r.svg;
+if(!it.mount.parentNode)it.pre.parentNode.insertBefore(it.mount,it.pre);
+it.pre.style.display='none';
+},function(){
+var scratch=document.getElementById(id);
+if(scratch)scratch.parentNode.removeChild(scratch);
+scratch=document.getElementById('d'+id);
+if(scratch)scratch.parentNode.removeChild(scratch);
+if(gen!==renderGen)return;
+if(it.mount.parentNode)it.mount.parentNode.removeChild(it.mount);
+it.pre.style.display='';
+});
+});
+}
+render();
+if(mq&&mq.addEventListener)mq.addEventListener('change',render);
+if(typeof MutationObserver!=='undefined')new MutationObserver(render).observe(root,{attributes:true,attributeFilter:['data-theme']});
+})();</script>
+<!--claude-mermaid-runtime-end-->
+
+</body></html>

@@ -53,6 +53,7 @@ extern "C" {
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
+void zeroCrossSample(void);  // called every 1 ms from SysTick_Handler
 
 /* USER CODE END EFP */
 
