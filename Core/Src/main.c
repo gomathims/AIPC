@@ -928,7 +928,7 @@ void SwitchoverManagement(){
 						} else if(!overloadAlertL1) {
 							if (healthyYphase && !overloadAlertL2 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
 								// ON the Y phase Aux to the R main once
-								if(((curL2 + lastRcur) < overload[1])){
+								if(((lastRcur + lastYcur + lastBcur) < overload[1])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx 
 									yrAuxRelayTurnOn();
 								}
 
@@ -936,7 +936,7 @@ void SwitchoverManagement(){
 							} else if (healthyBphase && !overloadAlertL3 && !yrAuxRelayState
 									&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
 								// ON the B phase Aux to the R main once
-								if(((curL3 + lastRcur) < overload[2])){
+								if(((lastRcur + lastYcur + lastBcur) < overload[2])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 									brAuxRelayTurnOn();
 								}
 
@@ -993,13 +993,13 @@ void SwitchoverManagement(){
 						} else if(!overloadAlertL2){
 							if (healthyRphase && !overloadAlertL1 && !ryAuxRelayState && !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
 								// ON the Y phase Aux to the R main once
-								if(((curL1 + lastYcur) < overload[0])){
+								if(((lastRcur + lastYcur + lastBcur) < overload[0])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 									ryAuxRelayTurnOn();
 								}
 							} else if (healthyBphase && !overloadAlertL3 && !ryAuxRelayState
 									&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
 								// ON the B phase Aux to the R main once
-								if((curL3 + lastYcur) < overload[2]){
+								if(((lastRcur + lastYcur + lastBcur) < overload[2])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 									byAuxRelayTurnOn();
 								}
 							} else {
@@ -1057,13 +1057,13 @@ void SwitchoverManagement(){
 						} else if(!overloadAlertL3) {
 							if (healthyRphase && !overloadAlertL1 && !rbAuxRelayState && !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
 								// ON the Y phase Aux to the R main once
-								if(((curL1 + lastBcur) < overload[0])){
+								if(((lastRcur + lastYcur + lastBcur) < overload[0])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 									rbAuxRelayTurnOn();
 								}
 							} else if (healthyYphase && !overloadAlertL2 && !rbAuxRelayState
 									&& !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
 								// ON the B phase Aux to the R main once
-								if((curL2 + lastBcur) < overload[1]){
+								if(((lastRcur + lastYcur + lastBcur) < overload[1])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 									ybAuxRelayTurnOn();
 								}
 							} else {
@@ -1090,7 +1090,7 @@ void SwitchoverManagement(){
 
 					}
 
-	if (healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !healthyRphase && !healthyYphase && !healthyBphase && !rMainRelayState && !yMainRelayState && !bMainRelayState && !rCfState && !yCfState && !bCfState && !ryCfState && !ybCfState && !brCfState){
+	if (healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !overloadAlertL3 && !overloadAlertL2 && !overloadAlertL1 && !healthyRphase && !healthyYphase && !healthyBphase && !rMainRelayState && !yMainRelayState && !bMainRelayState && !rCfState && !yCfState && !bCfState && !ryCfState && !ybCfState && !brCfState){
 					if(!invCfState && ((lastRpow+lastYpow+lastBpow) < powerLimit4)){
 						upsAuxRelayOff();
 						upsMainRelayOn();
