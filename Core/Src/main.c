@@ -142,9 +142,9 @@ float voltLow[4],voltHigh[4],overload[4];
 float upsPowerLimit = DEFAULT_POWER_LIMIT;   // W, received from ESP (protection frame)
 float powerLimit4 = DEFAULT_POWER_LIMIT;     // W, limit actually applied to the UPS
 uint32_t overloadAlertL1StartTime,  overloadAlertL2StartTime, overloadAlertL3StartTime, overloadAlertL4StartTime, overPowerAlertL4StartTime;
-bool overloadAlertL1,overloadAlertL2,overloadAlertL3, overloadAlertL4, overPowerAlertL4;
+bool overloadAlertL1, overloadAlertL1ryAux, overloadAlertL1rbAux, overloadAlertL2, overloadAlertL2yrAux, overloadAlertL2ybAux, overloadAlertL3, overloadAlertL3byAux, overloadAlertL3brAux, overloadAlertL4, overPowerAlertL4;
 uint32_t resetButtonCombTScap;
-bool resumel1,resumel2,resumel3,resumel4; //not used until overload reset is activated
+bool resumel1,resumery,resumerb,resumeyr,resumeyb,resumebr,resumeby,resumel2,resumel3,resumel4; //not used until overload reset is activated
 
 
 
@@ -380,12 +380,33 @@ void overloadResetHandler(void) {
 		if (overloadAlertL1) {
 			resumel1 = true;
 		}
+		if(overloadAlertL1ryAux){
+			resumery = true;
+		}
+		if(overloadAlertL1rbAux){
+			resumerb = true;
+		}
+
 		if (overloadAlertL2) {
 			resumel2 = true;
 		}
+		if(overloadAlertL2ybAux){
+			resumeyb = true;
+		}
+		if(overloadAlertL2yrAux){
+			resumeyr = true;
+		}
+
 		if (overloadAlertL3) {
 			resumel3 = true;
 		}
+		if(overloadAlertL3brAux){
+			resumebr = true;
+		}
+		if(overloadAlertL3byAux){
+			resumeby = true;
+		}
+
 		if (overloadAlertL4 || overPowerAlertL4) {
 			resumel4 = true;
 		}
@@ -769,343 +790,438 @@ void phaseHealthCheck(){
 
 }
 
-void overloadMonitoring(){
+void overloadMonitoring() {
 
 	/*Phase overload check */
 
-			if (healthyRphase && (curL1 > overload[0])) {
-				if (!overloadAlertL1StartTime) {
-					overloadAlertL1StartTime = HAL_GetTick();
-				}
-				if (overloadAlertL1StartTime && (HAL_GetTick() - overloadAlertL1StartTime >= FAULT_DELAY)) {
-					overloadAlertL1 = true;
+	if (healthyRphase && (curL1 > overload[0])) {
+		if (!overloadAlertL1StartTime) {
+			overloadAlertL1StartTime = HAL_GetTick();
+		}
+		if (overloadAlertL1StartTime
+				&& (HAL_GetTick() - overloadAlertL1StartTime >= FAULT_DELAY)) {
+			overloadAlertL1 = true;
 
-					//This is event noting to manage the logs
-					eventFlag = (eventFlag | (1 << 11));
-				}
-			} else {
-				overloadAlertL1StartTime = 0;
-			}
+			//This is event noting to manage the logs
+			eventFlag = (eventFlag | (1 << 11));
+		}
+	} else {
+		overloadAlertL1StartTime = 0;
+	}
 
-			if (healthyYphase && (curL2 > overload[1])) {
-				if (!overloadAlertL2StartTime) {
-					overloadAlertL2StartTime = HAL_GetTick();
-				}
-				if (overloadAlertL2StartTime && (HAL_GetTick() - overloadAlertL2StartTime >= FAULT_DELAY)) {
-					overloadAlertL2 = true;
+	if (healthyYphase && (curL2 > overload[1])) {
+		if (!overloadAlertL2StartTime) {
+			overloadAlertL2StartTime = HAL_GetTick();
+		}
+		if (overloadAlertL2StartTime
+				&& (HAL_GetTick() - overloadAlertL2StartTime >= FAULT_DELAY)) {
+			overloadAlertL2 = true;
 
-					//This is event noting to manage the logs
-					eventFlag = (eventFlag | (1 << 12));
-				}
-			} else {
-				overloadAlertL2StartTime = 0;
-			}
+			//This is event noting to manage the logs
+			eventFlag = (eventFlag | (1 << 12));
+		}
+	} else {
+		overloadAlertL2StartTime = 0;
+	}
 
-			if (healthyBphase && (curL3 > overload[2])) {
-				if (!overloadAlertL3StartTime) {
-					overloadAlertL3StartTime = HAL_GetTick();
-				}
+	if (healthyBphase && (curL3 > overload[2])) {
+		if (!overloadAlertL3StartTime) {
+			overloadAlertL3StartTime = HAL_GetTick();
+		}
 
-				if (overloadAlertL3StartTime && (HAL_GetTick() - overloadAlertL3StartTime >= FAULT_DELAY)) {
-					overloadAlertL3 = true;
+		if (overloadAlertL3StartTime
+				&& (HAL_GetTick() - overloadAlertL3StartTime >= FAULT_DELAY)) {
+			overloadAlertL3 = true;
 
-					//This is event noting to manage the logs
-					eventFlag = (eventFlag | (1 << 13));
-				}
-			} else {
-				overloadAlertL3StartTime = 0;
-			}
+			//This is event noting to manage the logs
+			eventFlag = (eventFlag | (1 << 13));
+		}
+	} else {
+		overloadAlertL3StartTime = 0;
+	}
 
-			if(healthyUPS && (curL4 > overload[3])){
-				if(!overloadAlertL4StartTime){
-					overloadAlertL4StartTime = HAL_GetTick();
-				}
+	if (healthyUPS && (curL4 > overload[3])) {
+		if (!overloadAlertL4StartTime) {
+			overloadAlertL4StartTime = HAL_GetTick();
+		}
 
-				if(overloadAlertL4StartTime && (HAL_GetTick() - overloadAlertL4StartTime >=  FAULT_DELAY)) {
-					overloadAlertL4 = true;
+		if (overloadAlertL4StartTime
+				&& (HAL_GetTick() - overloadAlertL4StartTime >= FAULT_DELAY)) {
+			overloadAlertL4 = true;
 
-					//This is event noting to manage the logs
-					eventFlag = (eventFlag | (1 << 14));
+			//This is event noting to manage the logs
+			eventFlag = (eventFlag | (1 << 14));
 
-				}
-			}else{
-				overloadAlertL4StartTime = 0;
-			}
+		}
+	} else {
+		overloadAlertL4StartTime = 0;
+	}
 
-			if(healthyUPS && (powL4 > powerLimit4)){
-				if(!overPowerAlertL4StartTime){
-					overPowerAlertL4StartTime = HAL_GetTick();
-				}
+	if (healthyUPS && (powL4 > powerLimit4)) {
+		if (!overPowerAlertL4StartTime) {
+			overPowerAlertL4StartTime = HAL_GetTick();
+		}
 
-				if(overPowerAlertL4StartTime && (HAL_GetTick() - overPowerAlertL4StartTime >= FAULT_DELAY)){
-					overPowerAlertL4 = true;
+		if (overPowerAlertL4StartTime
+				&& (HAL_GetTick() - overPowerAlertL4StartTime >= FAULT_DELAY)) {
+			overPowerAlertL4 = true;
 
-					//to do; need to add the log further
-					eventFlag = (eventFlag | (1 << 15));
-				}
-			}else{
-				overPowerAlertL4StartTime = 0;
-			}
+			//to do; need to add the log further
+			eventFlag = (eventFlag | (1 << 15));
+		}
+	} else {
+		overPowerAlertL4StartTime = 0;
+	}
 
-			/*Resume to recover the relay State from the overload alert*/
-			//Resume for the Recovery from overload of all phases.After remove this comment once you done the recovery process
-			if (overloadAlertL1 && resumel1) {
-				overloadAlertL1 = false;
-				resumel1 = 0;
-				overloadAlertL1StartTime = 0;
-				/*This is event noting to manage the logs*/
-				eventFlag = (eventFlag & (~(1 << 11)));
-			}
+	/*Resume to recover the relay State from the overload alert*/
+	//Resume for the Recovery from overload of all phases.After remove this comment once you done the recovery process
+	if (overloadAlertL1 && resumel1) {
+		overloadAlertL1 = false;
+		resumel1 = 0;
+		overloadAlertL1StartTime = 0;
+		/*This is event noting to manage the logs*/
+		eventFlag = (eventFlag & (~(1 << 11)));
+	}
+	if(overloadAlertL1ryAux && resumery){
+		overloadAlertL1ryAux = false;
+		resumery = false;
+	}
+	if(overloadAlertL1rbAux && resumerb){
+		overloadAlertL1rbAux = false;
+		resumerb = false;
+	}
 
-			if (overloadAlertL2 && resumel2) {
-				overloadAlertL2 = false;
-				resumel2 = 0;
-				overloadAlertL2StartTime = 0;
-				/*This is event noting to manage the logs*/
-				eventFlag = (eventFlag & (~(1 << 12)));
-			}
+	if (overloadAlertL2 && resumel2) {
+		overloadAlertL2 = false;
+		resumel2 = 0;
+		overloadAlertL2StartTime = 0;
+		/*This is event noting to manage the logs*/
+		eventFlag = (eventFlag & (~(1 << 12)));
+	}
+	if(overloadAlertL2ybAux && resumeyb){
+		overloadAlertL2ybAux = false;
+		resumeyb = false;
+	}
+	if(overloadAlertL2yrAux && resumeyr){
+		overloadAlertL2yrAux = false;
+		resumeyr = false;
+	}
 
-			if (overloadAlertL3 && resumel3) {
-				overloadAlertL3 = false;
-				resumel3 = 0;
-				overloadAlertL3StartTime = 0;
-				/*This is event noting to manage the logs*/
-				eventFlag = (eventFlag & (~(1 << 13)));
-			}
-			if ((overloadAlertL4 || overPowerAlertL4) && resumel4) {
+	if (overloadAlertL3 && resumel3) {
+		overloadAlertL3 = false;
+		resumel3 = 0;
+		overloadAlertL3StartTime = 0;
+		/*This is event noting to manage the logs*/
+		eventFlag = (eventFlag & (~(1 << 13)));
+	}
+	if(overloadAlertL3brAux && resumebr){
+		overloadAlertL3brAux = false;
+		resumebr = false;
+	}
+	if(overloadAlertL3byAux && resumeby){
+		overloadAlertL3byAux = false;
+		resumeby = false;
+	}
+	if ((overloadAlertL4 || overPowerAlertL4) && resumel4) {
 
-				/*This is event noting to manage the logs*/
-				if (overloadAlertL4) {
-					eventFlag = (eventFlag & (~(1 << 14)));
-				}
-				if(overPowerAlertL4){
-					eventFlag = (eventFlag & (~(1 << 15)));
-				}
-				// Need to implement the log for the over power of UPS
-				overloadAlertL4 = false;
-				overPowerAlertL4 = false;
-				resumel4 = 0;
-				overloadAlertL4StartTime = 0;
-				overPowerAlertL4StartTime = 0;
+		/*This is event noting to manage the logs*/
+		if (overloadAlertL4) {
+			eventFlag = (eventFlag & (~(1 << 14)));
+		}
+		if (overPowerAlertL4) {
+			eventFlag = (eventFlag & (~(1 << 15)));
+		}
+		// Need to implement the log for the over power of UPS
+		overloadAlertL4 = false;
+		overPowerAlertL4 = false;
+		resumel4 = 0;
+		overloadAlertL4StartTime = 0;
+		overPowerAlertL4StartTime = 0;
 
-			}
-		/*End of this individual function*/
+	}
+	/*End of this individual function*/
 
 }
 
-void SwitchoverManagement(){
+void SwitchoverManagement() {
 	/*Switch-over Management*/
 
+	if (overloadAlertL1) {
+		if (rMainRelayState && ryAuxRelayState) {
+			ryAuxRelayTurnOff();
+			overloadAlertL1ryAux = true;
+			overloadAlertL1 = false;
 
-					if (!healthyRphase || overloadAlertL1) {
-						if (rMainRelayState || rCfState) {
-							// Function to OFF the relay once, inside it should OFF the Aux of the R main relay
-							rMainRelayTurnOff();
-							// give some delay if not feedback
-	//						HAL_Delay(500);
+		} else if (rMainRelayState && rbAuxRelayState) {
+			rbAuxRelayTurnOff();
+			overloadAlertL1rbAux = true;
+			overloadAlertL1 = false;
 
-						}else if(overloadAlertL1 && ((ryCfState || yrAuxRelayState) || (brCfState || brAuxRelayState))){
-							rIncomingAuxRelayOff();
-						}
-						if (healthyYphase && healthyBphase && !yrAuxRelayState
-								&& !brAuxRelayState && !overloadAlertL1 && !overloadAlertL2 && !overloadAlertL3 && !rCfState && !ryCfState && !brCfState  && !invCfState) {	 //prevention condition
-							// choose any one of the phase with the help of the current
-							// with that phase ON the the Aux to the the R phase once
-							/*depends on the current Aux will switch over*/
-							if ((curL2 <= curL3) && ((curL2 + lastRcur) < overload[1])) {
-								yrAuxRelayTurnOn();
+		} else if (rMainRelayState) {
+			rMainRelayTurnOff();
+			overloadAlertL1 = true;
 
+		}
+	} else if (!healthyRphase) {
+		if (rMainRelayState || rCfState) {
+			// Function to OFF the relay once, inside it should OFF the Aux of the R main relay
+			rMainRelayTurnOff();
+			// give some delay if not feedback
+			//						HAL_Delay(500);
 
-							} else if (((curL3 + lastRcur) < overload[2])) {
-								brAuxRelayTurnOn();
+		} else if (overloadAlertL1
+				&& ((ryCfState || yrAuxRelayState)
+						|| (brCfState || brAuxRelayState))) {
+			rIncomingAuxRelayOff();
+		}
+		if (healthyYphase && healthyBphase && !yrAuxRelayState
+				&& !brAuxRelayState && !overloadAlertL1 && !overloadAlertL2
+				&& !overloadAlertL3 && !rCfState && !ryCfState && !brCfState
+				&& !invCfState) {	 //prevention condition
+			// choose any one of the phase with the help of the current
+			// with that phase ON the the Aux to the the R phase once
+			/*depends on the current Aux will switch over*/
+			if ((curL2 <= curL3) && ((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux) {
+				yrAuxRelayTurnOn();
 
-							} else if ( ((curL2 + lastRcur) < overload[1])){
-								yrAuxRelayTurnOn();
-							}
-							// else {
-							// 	yrAuxRelayTurnOn();
-							// }
-						} else if(!overloadAlertL1) {
-							if (healthyYphase && !overloadAlertL2 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
-								// ON the Y phase Aux to the R main once
-								if(((lastRcur + lastYcur + lastBcur) < overload[1])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx 
-									yrAuxRelayTurnOn();
-								}
+			} else if (((curL3 + lastRcur) < overload[2]) && !overloadAlertL3brAux) {
+				brAuxRelayTurnOn();
 
+			} else if (((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux) {
+				yrAuxRelayTurnOn();
+			}
+			// else {
+			// 	yrAuxRelayTurnOn();
+			// }
+		} else if (!overloadAlertL1) {
+			if (healthyYphase && !overloadAlertL2 && !yrAuxRelayState
+					&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState
+					&& !invCfState) {
+				// ON the Y phase Aux to the R main once
+				if (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2yrAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+					yrAuxRelayTurnOn();
+				}
 
-							} else if (healthyBphase && !overloadAlertL3 && !yrAuxRelayState
-									&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState  && !invCfState) {
-								// ON the B phase Aux to the R main once
-								if(((lastRcur + lastYcur + lastBcur) < overload[2])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
-									brAuxRelayTurnOn();
-								}
+			} else if (healthyBphase && !overloadAlertL3 && !yrAuxRelayState
+					&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState
+					&& !invCfState) {
+				// ON the B phase Aux to the R main once
+				if (((lastRcur + lastYcur + lastBcur) < overload[2]) && !overloadAlertL3brAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+					brAuxRelayTurnOn();
+				}
 
-							} else {
-								//not to changeover the relay
-							}
-						}
+			} else {
+				//not to changeover the relay
+			}
+		}
 
-					} else if(healthyRphase && !overloadAlertL1) {
-						if (!rMainRelayState && !rCfState && !invCfState) {
-							if (yrAuxRelayState || brAuxRelayState || ryCfState || brCfState) {
-								// function to OFF the all Aux from other phase to R phases
-								rIncomingAuxRelayOff();
-	//							HAL_Delay(500);
-							}
+	} else if (healthyRphase && !overloadAlertL1) {
+		if (!rMainRelayState && !rCfState && !invCfState) {
+			if (yrAuxRelayState || brAuxRelayState || ryCfState || brCfState) {
+				// function to OFF the all Aux from other phase to R phases
+				rIncomingAuxRelayOff();
+				//							HAL_Delay(500);
+			}
 
-							// give some delay if not feedback
-							// Turn ON the R main relay
+			// give some delay if not feedback
+			// Turn ON the R main relay
 //							if(!ryCfState && !brCfState ){
-							if((!ryCfState && !yrAuxRelayState) && (!brCfState && !brAuxRelayState)){
-							rMainRelayTurnOn();
-							}
+			if ((!ryCfState && !yrAuxRelayState)
+					&& (!brCfState && !brAuxRelayState)) {
+				rMainRelayTurnOn();
+			}
 
-						}
+		}
 
-					}
+	}
 
-					if (!healthyYphase || overloadAlertL2) {
-						if (yMainRelayState || yCfState) {
-							// Function to OFF the relay once, inside it should OFF the Aux of the Y main relay
-							yMainRelayTurnOff();
-							// give some delay if not feedback
-	//						HAL_Delay(500);
+	if (overloadAlertL2) {
+		if (yMainRelayState && yrAuxRelayState) {
+			yrAuxRelayTurnOff();
+			overloadAlertL2yrAux = true;
+			overloadAlertL2 = false;
 
-						}else if(overloadAlertL2 &&((ryCfState || ryAuxRelayState) || (ybCfState || byAuxRelayState))){
-							yIncomingAuxRelayOff();
-						}
-						if (healthyRphase && healthyBphase && !ryAuxRelayState
-								&& !byAuxRelayState && !overloadAlertL2 && !overloadAlertL1 && !overloadAlertL3 && !yCfState && !ryCfState && !ybCfState  && !invCfState) { 		//prevention condition
-							// choose any one of the phase with the help of the current
-							// with that phase ON the the Aux to the the R phase once
-							/*depends on the current Aux will switch over*/
-							if ((curL1 <= curL3) && ((curL1 + lastYcur) < overload[0])) {
-								ryAuxRelayTurnOn();
-							} else if (((curL3 + lastYcur) < overload[2])) {
-								byAuxRelayTurnOn();
-							} else if ( ((curL1 + lastYcur) < overload[0])){
-								ryAuxRelayTurnOn();
-							}
+		} else if (yMainRelayState && ybAuxRelayState) {
+			ybAuxRelayTurnOff();
+			overloadAlertL2ybAux = true;
+			overloadAlertL2 = false;
+
+		} else if (yMainRelayState) {
+			yMainRelayTurnOff();
+			overloadAlertL2 = true;
+
+		}
+	} else if (!healthyYphase) {
+		if (yMainRelayState || yCfState) {
+			// Function to OFF the relay once, inside it should OFF the Aux of the Y main relay
+			yMainRelayTurnOff();
+			// give some delay if not feedback
+			//						HAL_Delay(500);
+
+		} else if (overloadAlertL2
+				&& ((ryCfState || ryAuxRelayState)
+						|| (ybCfState || byAuxRelayState))) {
+			yIncomingAuxRelayOff();
+		}
+		if (healthyRphase && healthyBphase && !ryAuxRelayState
+				&& !byAuxRelayState && !overloadAlertL2 && !overloadAlertL1
+				&& !overloadAlertL3 && !yCfState && !ryCfState && !ybCfState
+				&& !invCfState) { 		//prevention condition
+			// choose any one of the phase with the help of the current
+			// with that phase ON the the Aux to the the R phase once
+			/*depends on the current Aux will switch over*/
+			if ((curL1 <= curL3) && ((curL1 + lastYcur) < overload[0]) && !overloadAlertL1ryAux) {
+				ryAuxRelayTurnOn();
+			} else if (((curL3 + lastYcur) < overload[2]) && !overloadAlertL3byAux) {
+				byAuxRelayTurnOn();
+			} else if (((curL1 + lastYcur) < overload[0]) && !overloadAlertL1ryAux) {
+				ryAuxRelayTurnOn();
+			}
 //							else {
 //								ryAuxRelayTurnOn();
 //							}
 
-						} else if(!overloadAlertL2){
-							if (healthyRphase && !overloadAlertL1 && !ryAuxRelayState && !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
-								// ON the Y phase Aux to the R main once
-								if(((lastRcur + lastYcur + lastBcur) < overload[0])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
-									ryAuxRelayTurnOn();
-								}
-							} else if (healthyBphase && !overloadAlertL3 && !ryAuxRelayState
-									&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState  && !invCfState) {
-								// ON the B phase Aux to the R main once
-								if(((lastRcur + lastYcur + lastBcur) < overload[2])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
-									byAuxRelayTurnOn();
-								}
-							} else {
-								//not to change over the relay
-							}
+		} else if (!overloadAlertL2) {
+			if (healthyRphase && !overloadAlertL1 && !ryAuxRelayState
+					&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState
+					&& !invCfState) {
+				// ON the Y phase Aux to the R main once
+				if (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1ryAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+					ryAuxRelayTurnOn();
+				}
+			} else if (healthyBphase && !overloadAlertL3 && !ryAuxRelayState
+					&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState
+					&& !invCfState) {
+				// ON the B phase Aux to the R main once
+				if (((lastRcur + lastYcur + lastBcur) < overload[2])  && !overloadAlertL3byAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+					byAuxRelayTurnOn();
+				}
+			} else {
+				//not to change over the relay
+			}
 
-						}
+		}
 
-					} else if(healthyYphase && !overloadAlertL2) {
-						if (!yMainRelayState && !yCfState && !invCfState) {
-							if (ryAuxRelayState || byAuxRelayState || ryCfState || ybCfState) {
-								// function to OFF the all Aux from other phase to Y phases
-								yIncomingAuxRelayOff();
-								// give some delay if not feedback
-	//							HAL_Delay(500);
-							}
-							// Turn ON the Y main relay
+	} else if (healthyYphase && !overloadAlertL2) {
+		if (!yMainRelayState && !yCfState && !invCfState) {
+			if (ryAuxRelayState || byAuxRelayState || ryCfState || ybCfState) {
+				// function to OFF the all Aux from other phase to Y phases
+				yIncomingAuxRelayOff();
+				// give some delay if not feedback
+				//							HAL_Delay(500);
+			}
+			// Turn ON the Y main relay
 //							if(!ryCfState && !ybCfState){
-							if((!ryCfState && !ryAuxRelayState) && (!ybCfState && !byAuxRelayState)){
-							yMainRelayTurnOn();
-							}
+			if ((!ryCfState && !ryAuxRelayState)
+					&& (!ybCfState && !byAuxRelayState)) {
+				yMainRelayTurnOn();
+			}
 
+		}
+	}
 
+	if (overloadAlertL3) {
+		if (bMainRelayState && byAuxRelayState) {
+			byAuxRelayTurnOff();
+			overloadAlertL3byAux = true;
+			overloadAlertL3 = false;
 
-						}
-					}
+		} else if (bMainRelayState && brAuxRelayState) {
+			brAuxRelayTurnOff();
+			overloadAlertL3brAux = true;
+			overloadAlertL3 = false;
 
-					if (!healthyBphase || overloadAlertL3) {
-						if (bMainRelayState || bCfState) {
-							// Function to OFF the relay once, inside it should OFF the Aux of the B main relay
-							bMainRelayTurnOff();
-							// give some delay if not feedback
-	//						HAL_Delay(500);
+		} else if (bMainRelayState) {
+			bMainRelayTurnOff();
+			overloadAlertL3 = true;
 
-						}else if(overloadAlertL3 && ((brCfState || rbAuxRelayState) || (ybCfState || ybAuxRelayState))){
-							bIncomingAuxRelayOff();
-						}
-						if (healthyRphase && healthyYphase && !overloadAlertL1 && !overloadAlertL2 && !rbAuxRelayState
-								&& !ybAuxRelayState && !overloadAlertL3  && !bCfState && !brCfState && !ybCfState  && !invCfState) {		//prevention condition
-							// choose any one of the phase with the help of the current
-							// with that phase ON the the Aux to the the R phase once
-							/*depends on the current Aux will switch over*/
-							if ((curL1 <= curL2) && ((curL1 + lastBcur) < overload[0])) {
-								rbAuxRelayTurnOn();
-							} else if (((curL2 + lastBcur) < overload[1])) {
-								ybAuxRelayTurnOn();
-							} else if (((curL1 + lastBcur) < overload[0])){
-								rbAuxRelayTurnOn();
-							}
+		}
+	} else if (!healthyBphase) {
+		if (bMainRelayState || bCfState) {
+			// Function to OFF the relay once, inside it should OFF the Aux of the B main relay
+			bMainRelayTurnOff();
+			// give some delay if not feedback
+			//						HAL_Delay(500);
+
+		} else if (overloadAlertL3
+				&& ((brCfState || rbAuxRelayState)
+						|| (ybCfState || ybAuxRelayState))) {
+			bIncomingAuxRelayOff();
+		}
+		if (healthyRphase && healthyYphase && !overloadAlertL1
+				&& !overloadAlertL2 && !rbAuxRelayState && !ybAuxRelayState
+				&& !overloadAlertL3 && !bCfState && !brCfState && !ybCfState
+				&& !invCfState) {		//prevention condition
+			// choose any one of the phase with the help of the current
+			// with that phase ON the the Aux to the the R phase once
+			/*depends on the current Aux will switch over*/
+			if ((curL1 <= curL2) && ((curL1 + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {
+				rbAuxRelayTurnOn();
+			} else if (((curL2 + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {
+				ybAuxRelayTurnOn();
+			} else if (((curL1 + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {
+				rbAuxRelayTurnOn();
+			}
 //							else {
 //								rbAuxRelayTurnOn();
 //							}
 
-
-						} else if(!overloadAlertL3) {
-							if (healthyRphase && !overloadAlertL1 && !rbAuxRelayState && !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
-								// ON the Y phase Aux to the R main once
-								if(((lastRcur + lastYcur + lastBcur) < overload[0])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
-									rbAuxRelayTurnOn();
-								}
-							} else if (healthyYphase && !overloadAlertL2 && !rbAuxRelayState
-									&& !ybAuxRelayState  && !bCfState && !brCfState && !ybCfState  && !invCfState) {
-								// ON the B phase Aux to the R main once
-								if(((lastRcur + lastYcur + lastBcur) < overload[1])){		//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
-									ybAuxRelayTurnOn();
-								}
-							} else {
-								//not to change over the relay
-							}
-
-						}
-					} else if(healthyBphase && !overloadAlertL3) {
-						if (!bMainRelayState && !bCfState && !invCfState) {
-							if (rbAuxRelayState || ybAuxRelayState || brCfState || ybCfState) {
-								// function to OFF the all Ax from other phase to B phases
-								bIncomingAuxRelayOff();
-								// give some delay if not feedback
-	//							HAL_Delay(500);
-							}
-							// Turn ON the B main relay
-//							if(!brCfState && !ybCfState){
-							if((!brCfState && !rbAuxRelayState) && (!ybCfState && !ybAuxRelayState)){
-							bMainRelayTurnOn();
-							}
-
-
-						}
-
-					}
-
-	if (healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !overloadAlertL3 && !overloadAlertL2 && !overloadAlertL1 && !healthyRphase && !healthyYphase && !healthyBphase && !rMainRelayState && !yMainRelayState && !bMainRelayState && !rCfState && !yCfState && !bCfState && !ryCfState && !ybCfState && !brCfState){
-					if(!invCfState && ((lastRpow+lastYpow+lastBpow) < powerLimit4)){
-						upsAuxRelayOff();
-						upsMainRelayOn();
-					}
-				}else{
-					upsMainRelayOff();
-					upsAuxRelayOn();
+		} else if (!overloadAlertL3) {
+			if (healthyRphase && !overloadAlertL1 && !rbAuxRelayState
+					&& !ybAuxRelayState && !bCfState && !brCfState && !ybCfState
+					&& !invCfState) {
+				// ON the Y phase Aux to the R main once
+				if (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+					rbAuxRelayTurnOn();
 				}
+			} else if (healthyYphase && !overloadAlertL2 && !rbAuxRelayState
+					&& !ybAuxRelayState && !bCfState && !brCfState && !ybCfState
+					&& !invCfState) {
+				// ON the B phase Aux to the R main once
+				if (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+					ybAuxRelayTurnOn();
+				}
+			} else {
+				//not to change over the relay
+			}
 
-				/*End of this individual function*/
+		}
+	} else if (healthyBphase && !overloadAlertL3) {
+		if (!bMainRelayState && !bCfState && !invCfState) {
+			if (rbAuxRelayState || ybAuxRelayState || brCfState || ybCfState) {
+				// function to OFF the all Ax from other phase to B phases
+				bIncomingAuxRelayOff();
+				// give some delay if not feedback
+				//							HAL_Delay(500);
+			}
+			// Turn ON the B main relay
+//							if(!brCfState && !ybCfState){
+			if ((!brCfState && !rbAuxRelayState)
+					&& (!ybCfState && !ybAuxRelayState)) {
+				bMainRelayTurnOn();
+			}
 
+		}
+
+	}
+
+	if (healthyUPS && !overPowerAlertL4 && !overloadAlertL4 && !overloadAlertL3
+			&& !overloadAlertL2 && !overloadAlertL1 && !healthyRphase
+			&& !healthyYphase && !healthyBphase && !rMainRelayState
+			&& !yMainRelayState && !bMainRelayState && !rCfState && !yCfState
+			&& !bCfState && !ryCfState && !ybCfState && !brCfState) {
+		if (!invCfState && ((lastRpow + lastYpow + lastBpow) < powerLimit4)) {
+			upsAuxRelayOff();
+			upsMainRelayOn();
+		}
+	} else {
+		upsMainRelayOff();
+		upsAuxRelayOn();
+	}
+
+	/*End of this individual function*/
 
 }
-
-
 
 void feedbackHandler(){
 	if(!(HAL_GPIO_ReadPin(CF1_GPIO_Port, CF1_Pin)) && !(rCfLowTime)){
