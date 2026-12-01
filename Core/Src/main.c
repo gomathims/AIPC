@@ -172,6 +172,7 @@ float avgPhases, preAvgPhases;
 bool rCfState,yCfState,bCfState,ryCfState,ybCfState,brCfState,invCfState;
 volatile uint32_t rCfHighTime,yCfHighTime,bCfHighTime,ryCfHighTime,ybCfHighTime,brCfHighTime,invCfHighTime, rCfLowTime,yCfLowTime,bCfLowTime,ryCfLowTime,ybCfLowTime,brCfLowTime,invCfLowTime;
 volatile float lastRcur,lastRpow,lastYcur,lastYpow,lastBcur,lastBpow,lastUPScur,lastUPSpow;
+volatile uint32_t preAuxOnTime;
 
 
 RTC_TimeTypeDef rtcTime;
@@ -249,8 +250,6 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
 	}
 }
 
-
-
 void UARTcollection(uint16_t Size) {
 	for (uint16_t i = 0; i + PROT_FRAME_LEN <= Size; i++) {
 		if (Uart3RXbuffer[i] != headerProtection)
@@ -305,15 +304,10 @@ void NTPsyncTimeToRTC(uint16_t Size){
 	}
 	return;
 
-
 //	time_t epoch = receivedUinxTime;
 //	struct tm* time = gmtime(&epoch);
 
-
-
 }
-
-
 
 uint8_t validateChecksum(uint8_t addr, uint8_t high, uint8_t mid, uint8_t low, uint8_t checksum){
 	return checksum == (uint8_t) ~((0x55+addr+high+mid+low)&0XFF);
@@ -346,8 +340,6 @@ uint8_t blReadReg(uint8_t addr, uint8_t *data){
 //	HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, 1);
 	return 0;
 }
-
-
 
 void batteryCalculation(void) {
 	/*Process of monitoring the battery percentage with the help of inbuilt ADC channel connection */
@@ -521,7 +513,7 @@ void BLdataCollectionL1(void) {
 		powL1  = (tempPow / CALIB_POW1);
 		uartGoFlag = uartGoFlag | 0X0004;
 //	  				printf("powL1 = %.2f \r\n", powL1);
-		if (curL1 <= 0.05 && powL1 < 0) {
+		if ((curL1 <= 0.05 && powL1 < 0) || (curL1 <= 0.04)) {
 			powL1 = 0;
 		}
 
@@ -588,7 +580,7 @@ void BLdataCollectionL2(void) {
 		powL2  = (tempPow / CALIB_POW2);
 		uartGoFlag = uartGoFlag | 0X0040;
 		//	  				printf("powL2 = %.2f \r\n", powL2);
-		if (curL2 <= 0.05 && powL2 < 0) {
+		if ((curL2 <= 0.05 && powL2 < 0) || (curL2 <= 0.04)) {
 			powL2 = 0;
 		}
 	}
@@ -601,8 +593,6 @@ void BLdataCollectionL2(void) {
 	}
 
 	//	  			printf("\r\n");
-	
-
 
 }
 
@@ -653,7 +643,7 @@ void BLdataCollectionL3(void) {
 		powL3  = (tempPow / CALIB_POW3);
 		uartGoFlag = uartGoFlag | 0X0400;
 //	  			printf("powL3 = %.2f \r\n", powL3);
-		if (curL3 <= 0.05 && powL3 < 0) {
+		if ((curL3 <= 0.05 && powL3 < 0) || (curL3 <= 0.04)) {
 			powL3 = 0;
 		}
 	}
@@ -714,7 +704,7 @@ void BLdataCollectionL4(void) {
 		powL4  = (tempPow / CALIB_POW4);
 		uartGoFlag = uartGoFlag | 0X4000;
 //	  			printf("powL4 = %.2f \r\n", powL4);
-		if (curL4 <= 0.05 && powL4 < 0) {
+		if ((curL4 <= 0.05 && powL4 < 0) || (curL4 <= 0.04)) {
 			powL4 = 0;
 		}
 	}
@@ -728,7 +718,7 @@ void BLdataCollectionL4(void) {
 
 }
 
-void storingProtectionValue(){
+void storingProtectionValue() {
 	/*Protection Settings assigning condition with hiding noise of volt and current*/
 
 			if (prot[0].enabled) {
@@ -775,7 +765,7 @@ void storingProtectionValue(){
 
 }
 
-void phaseHealthCheck(){
+void phaseHealthCheck() {
 
 	/*Phase health check */
 	healthyRphase = ((voltL1 > voltLow[0]) && (voltL1 < voltHigh[0])) ? 1 : 0;
@@ -951,11 +941,15 @@ void SwitchoverManagement() {
 			ryAuxRelayTurnOff();
 			overloadAlertL1ryAux = true;
 			overloadAlertL1 = false;
+			overloadAlertL1StartTime = 0;
+			eventFlag = (eventFlag & (~(1 << 11)));
 
 		} else if (rMainRelayState && rbAuxRelayState) {
 			rbAuxRelayTurnOff();
 			overloadAlertL1rbAux = true;
 			overloadAlertL1 = false;
+			overloadAlertL1StartTime = 0;
+			eventFlag = (eventFlag & (~(1 << 11)));
 
 		} else if (rMainRelayState) {
 			rMainRelayTurnOff();
@@ -969,9 +963,7 @@ void SwitchoverManagement() {
 			// give some delay if not feedback
 			//						HAL_Delay(500);
 
-		} else if (overloadAlertL1
-				&& ((ryCfState || yrAuxRelayState)
-						|| (brCfState || brAuxRelayState))) {
+		} else if (overloadAlertL1 && ((ryCfState || yrAuxRelayState) || (brCfState || brAuxRelayState))) {
 			rIncomingAuxRelayOff();
 		}
 		if (healthyYphase && healthyBphase && !yrAuxRelayState
@@ -983,30 +975,40 @@ void SwitchoverManagement() {
 			/*depends on the current Aux will switch over*/
 			if ((curL2 <= curL3) && ((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux) {
 				yrAuxRelayTurnOn();
+				preAuxOnTime = HAL_GetTick();
 
 			} else if (((curL3 + lastRcur) < overload[2]) && !overloadAlertL3brAux) {
 				brAuxRelayTurnOn();
+				preAuxOnTime = HAL_GetTick();
 
 			} else if (((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux) {
 				yrAuxRelayTurnOn();
+				preAuxOnTime = HAL_GetTick();
+
 			}
 			// else {
 			// 	yrAuxRelayTurnOn();
 			// }
 		} else if (!overloadAlertL1) {
-			if (healthyYphase && !overloadAlertL2 && !yrAuxRelayState
-					&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState
-					&& !invCfState) {
+			if (healthyYphase && !overloadAlertL2 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState && !invCfState) {
 				// ON the Y phase Aux to the R main once
-				if (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2yrAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				if((!ybAuxRelayState && !ybCfState) && ((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux){
+					yrAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
+				}
+				else if (((HAL_GetTick() - preAuxOnTime) > 500) && ((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux) {//(((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2yrAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					yrAuxRelayTurnOn();
 				}
 
-			} else if (healthyBphase && !overloadAlertL3 && !yrAuxRelayState
-					&& !brAuxRelayState && !rCfState && !ryCfState && !brCfState
-					&& !invCfState) {
+			} else if (healthyBphase && !overloadAlertL3 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState && !invCfState) {
 				// ON the B phase Aux to the R main once
-				if (((lastRcur + lastYcur + lastBcur) < overload[2]) && !overloadAlertL3brAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				if((!byAuxRelayState && !ybCfState) && ((curL3 + lastRcur) < overload[2]) && !overloadAlertL3brAux){
+					brAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
+				}
+				else if (((HAL_GetTick() - preAuxOnTime) > 500) && ((curL3 + lastRcur) < overload[2]) && !overloadAlertL3brAux) {   //(((lastRcur + lastYcur + lastBcur) < overload[2]) && !overloadAlertL3brAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					brAuxRelayTurnOn();
 				}
 
@@ -1026,8 +1028,7 @@ void SwitchoverManagement() {
 			// give some delay if not feedback
 			// Turn ON the R main relay
 //							if(!ryCfState && !brCfState ){
-			if ((!ryCfState && !yrAuxRelayState)
-					&& (!brCfState && !brAuxRelayState)) {
+			if ((!ryCfState && !yrAuxRelayState) && (!brCfState && !brAuxRelayState)) {
 				rMainRelayTurnOn();
 			}
 
@@ -1040,11 +1041,15 @@ void SwitchoverManagement() {
 			yrAuxRelayTurnOff();
 			overloadAlertL2yrAux = true;
 			overloadAlertL2 = false;
+			overloadAlertL2StartTime = 0;
+			eventFlag = (eventFlag & (~(1 << 12)));
 
 		} else if (yMainRelayState && ybAuxRelayState) {
 			ybAuxRelayTurnOff();
 			overloadAlertL2ybAux = true;
 			overloadAlertL2 = false;
+			overloadAlertL2StartTime = 0;
+			eventFlag = (eventFlag & (~(1 << 12)));
 
 		} else if (yMainRelayState) {
 			yMainRelayTurnOff();
@@ -1058,24 +1063,27 @@ void SwitchoverManagement() {
 			// give some delay if not feedback
 			//						HAL_Delay(500);
 
-		} else if (overloadAlertL2
-				&& ((ryCfState || ryAuxRelayState)
-						|| (ybCfState || byAuxRelayState))) {
+		} else if (overloadAlertL2 && ((ryCfState || ryAuxRelayState) || (ybCfState || byAuxRelayState))) {
 			yIncomingAuxRelayOff();
 		}
-		if (healthyRphase && healthyBphase && !ryAuxRelayState
-				&& !byAuxRelayState && !overloadAlertL2 && !overloadAlertL1
-				&& !overloadAlertL3 && !yCfState && !ryCfState && !ybCfState
-				&& !invCfState) { 		//prevention condition
+		if (healthyRphase && healthyBphase && !ryAuxRelayState&& !byAuxRelayState && !overloadAlertL2 && !overloadAlertL1
+				&& !overloadAlertL3 && !yCfState && !ryCfState && !ybCfState && !invCfState) {
+			//prevention condition
 			// choose any one of the phase with the help of the current
 			// with that phase ON the the Aux to the the R phase once
 			/*depends on the current Aux will switch over*/
 			if ((curL1 <= curL3) && ((curL1 + lastYcur) < overload[0]) && !overloadAlertL1ryAux) {
 				ryAuxRelayTurnOn();
+				preAuxOnTime = HAL_GetTick();
+
 			} else if (((curL3 + lastYcur) < overload[2]) && !overloadAlertL3byAux) {
 				byAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
 			} else if (((curL1 + lastYcur) < overload[0]) && !overloadAlertL1ryAux) {
 				ryAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
 			}
 //							else {
 //								ryAuxRelayTurnOn();
@@ -1086,14 +1094,24 @@ void SwitchoverManagement() {
 					&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState
 					&& !invCfState) {
 				// ON the Y phase Aux to the R main once
-				if (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1ryAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				if((!rbAuxRelayState && !brCfState) && ((curL1 + lastYcur) < overload[0]) &&  !overloadAlertL1ryAux){
+					ryAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
+				}
+				else if (((HAL_GetTick() - preAuxOnTime) > 500) && ((curL1 + lastYcur) < overload[0]) &&  !overloadAlertL1ryAux){ // (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1ryAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					ryAuxRelayTurnOn();
 				}
 			} else if (healthyBphase && !overloadAlertL3 && !ryAuxRelayState
 					&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState
 					&& !invCfState) {
 				// ON the B phase Aux to the R main once
-				if (((lastRcur + lastYcur + lastBcur) < overload[2])  && !overloadAlertL3byAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				if(!brAuxRelayState && !brCfState && ((curL3+lastYcur) < overload[2]) && !overloadAlertL3byAux){
+					byAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
+				}
+				else if (((HAL_GetTick() - preAuxOnTime) > 500) && ((curL3+lastYcur) < overload[2]) && !overloadAlertL3byAux) { //(((lastRcur + lastYcur + lastBcur) < overload[2])  && !overloadAlertL3byAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					byAuxRelayTurnOn();
 				}
 			} else {
@@ -1125,11 +1143,15 @@ void SwitchoverManagement() {
 			byAuxRelayTurnOff();
 			overloadAlertL3byAux = true;
 			overloadAlertL3 = false;
+			overloadAlertL3StartTime = 0;
+			eventFlag = (eventFlag & (~(1 << 13)));
 
 		} else if (bMainRelayState && brAuxRelayState) {
 			brAuxRelayTurnOff();
 			overloadAlertL3brAux = true;
 			overloadAlertL3 = false;
+			overloadAlertL3StartTime = 0;
+			eventFlag = (eventFlag & (~(1 << 13)));
 
 		} else if (bMainRelayState) {
 			bMainRelayTurnOff();
@@ -1143,9 +1165,7 @@ void SwitchoverManagement() {
 			// give some delay if not feedback
 			//						HAL_Delay(500);
 
-		} else if (overloadAlertL3
-				&& ((brCfState || rbAuxRelayState)
-						|| (ybCfState || ybAuxRelayState))) {
+		} else if (overloadAlertL3 && ((brCfState || rbAuxRelayState) || (ybCfState || ybAuxRelayState))) {
 			bIncomingAuxRelayOff();
 		}
 		if (healthyRphase && healthyYphase && !overloadAlertL1
@@ -1157,28 +1177,43 @@ void SwitchoverManagement() {
 			/*depends on the current Aux will switch over*/
 			if ((curL1 <= curL2) && ((curL1 + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {
 				rbAuxRelayTurnOn();
+				preAuxOnTime = HAL_GetTick();
+
 			} else if (((curL2 + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {
 				ybAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
 			} else if (((curL1 + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {
 				rbAuxRelayTurnOn();
+				preAuxOnTime = HAL_GetTick();
+
 			}
 //							else {
 //								rbAuxRelayTurnOn();
 //							}
 
 		} else if (!overloadAlertL3) {
-			if (healthyRphase && !overloadAlertL1 && !rbAuxRelayState
-					&& !ybAuxRelayState && !bCfState && !brCfState && !ybCfState
-					&& !invCfState) {
+			if (healthyRphase && !overloadAlertL1 && !rbAuxRelayState && !ybAuxRelayState && !bCfState && !brCfState && !ybCfState && !invCfState) {
 				// ON the Y phase Aux to the R main once
-				if (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				if((!ryAuxRelayState && !ryCfState) && ((curL1 + lastBcur)< overload[0]) && !overloadAlertL1rbAux){
+					rbAuxRelayTurnOn();
+						preAuxOnTime = HAL_GetTick();
+
+				}
+				else if (((HAL_GetTick() - preAuxOnTime) > 500) && ((curL1 + lastBcur)< overload[0]) && !overloadAlertL1rbAux) { // (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					rbAuxRelayTurnOn();
 				}
 			} else if (healthyYphase && !overloadAlertL2 && !rbAuxRelayState
 					&& !ybAuxRelayState && !bCfState && !brCfState && !ybCfState
 					&& !invCfState) {
 				// ON the B phase Aux to the R main once
-				if (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				if((!yrAuxRelayState && !ryCfState) && ((curL2 + lastBcur)< overload[1]) && !overloadAlertL2ybAux){
+					ybAuxRelayTurnOn();
+					preAuxOnTime = HAL_GetTick();
+
+				}
+				else if (((HAL_GetTick() - preAuxOnTime) > 500) && ((curL2 + lastBcur)< overload[1]) && !overloadAlertL2ybAux) { // (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+
 					ybAuxRelayTurnOn();
 				}
 			} else {
