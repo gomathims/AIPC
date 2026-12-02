@@ -260,11 +260,11 @@ void storingProtectionValue(void);
 
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size) {
 	if (huart->Instance == USART3) {
-			otaStartRxIncomming(Uart3RXbuffer, Size); // <-- add: catch AA55A55A / BB44B44B
-			NTPsyncTimeToRTC(Size);
-			UARTcollection(Size);
-			HAL_UARTEx_ReceiveToIdle_DMA(&huart3, Uart3RXbuffer, BUF_SIZE);
-			__HAL_DMA_DISABLE_IT(huart3.hdmarx, DMA_IT_HT);
+		otaStartRxIncomming(Uart3RXbuffer, Size); // <-- add: catch AA55A55A / BB44B44B
+		NTPsyncTimeToRTC(Size);
+		UARTcollection(Size);
+		HAL_UARTEx_ReceiveToIdle_DMA(&huart3, Uart3RXbuffer, BUF_SIZE);
+		__HAL_DMA_DISABLE_IT(huart3.hdmarx, DMA_IT_HT);
 
 	}
 
@@ -273,7 +273,8 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size) {
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
 	if (huart->Instance == USART3) {
 		/* ESP reset/boot noise causes FE/NE/ORE, which aborts DMA reception - restart it */
-		__HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_OREF | UART_CLEAR_FEF | UART_CLEAR_NEF | UART_CLEAR_PEF);
+		__HAL_UART_CLEAR_FLAG(huart,
+				UART_CLEAR_OREF | UART_CLEAR_FEF | UART_CLEAR_NEF | UART_CLEAR_PEF);
 		HAL_UARTEx_ReceiveToIdle_DMA(&huart3, Uart3RXbuffer, BUF_SIZE);
 		__HAL_DMA_DISABLE_IT(huart3.hdmarx, DMA_IT_HT);
 	}
@@ -284,7 +285,7 @@ void UARTcollection(uint16_t Size) {
 		if (Uart3RXbuffer[i] != headerProtection)
 			continue;
 
-		const uint8_t *f = &Uart3RXbuffer[i];   // frame start (not always buffer[0])
+		const uint8_t *f = &Uart3RXbuffer[i]; // frame start (not always buffer[0])
 		uint8_t sum = 0;
 		for (int k = 1; k < PROT_FRAME_LEN - 1; k++)
 			sum += f[k];
@@ -294,7 +295,7 @@ void UARTcollection(uint16_t Size) {
 			for (int ph = 0; ph < PROT_PHASES; ph++) {
 				const uint8_t *p = &f[1 + 13 * ph];
 				prot[ph].enabled = p[0];
-				memcpy(&prot[ph].lowV,  &p[1], 4);
+				memcpy(&prot[ph].lowV, &p[1], 4);
 				memcpy(&prot[ph].highV, &p[5], 4);
 				memcpy(&prot[ph].highI, &p[9], 4);
 			}
@@ -302,12 +303,12 @@ void UARTcollection(uint16_t Size) {
 			storingProtectionValue();
 			return;
 		}
-		protCheckSumMismatch = true;   // 0xCC seen but checksum bad: keep scanning
+		protCheckSumMismatch = true; // 0xCC seen but checksum bad: keep scanning
 	}
 
 }
 
-void NTPsyncTimeToRTC(uint16_t Size){
+void NTPsyncTimeToRTC(uint16_t Size) {
 //	printf("Time Synced process is in testing mode\r\n");
 //	for (int i = 0; i < 10; i++) {
 //		printf("%d ---->%X\r\n", i, Uart3RXbuffer[i]);
@@ -317,16 +318,15 @@ void NTPsyncTimeToRTC(uint16_t Size){
 	uint16_t i;
 	for (i = 0; i < Size/*-i>=10*/; i++) {
 		if (Uart3RXbuffer[i] == 0XDD && (Size - i) >= 10) {
-				receivedUnixTime =
-			    ((uint64_t)Uart3RXbuffer[i+1] << 0)  |
-			    ((uint64_t)Uart3RXbuffer[i+2] << 8)  |
-			    ((uint64_t)Uart3RXbuffer[i+3] << 16) |
-			    ((uint64_t)Uart3RXbuffer[i+4] << 24) |
-			    ((uint64_t)Uart3RXbuffer[i+5] << 32) |
-			    ((uint64_t)Uart3RXbuffer[i+6] << 40) |
-			    ((uint64_t)Uart3RXbuffer[i+7] << 48) |
-			    ((uint64_t)Uart3RXbuffer[i+8] << 56);
-			timeTobeSynched =true;
+			receivedUnixTime = ((uint64_t) Uart3RXbuffer[i + 1] << 0)
+					| ((uint64_t) Uart3RXbuffer[i + 2] << 8)
+					| ((uint64_t) Uart3RXbuffer[i + 3] << 16)
+					| ((uint64_t) Uart3RXbuffer[i + 4] << 24)
+					| ((uint64_t) Uart3RXbuffer[i + 5] << 32)
+					| ((uint64_t) Uart3RXbuffer[i + 6] << 40)
+					| ((uint64_t) Uart3RXbuffer[i + 7] << 48)
+					| ((uint64_t) Uart3RXbuffer[i + 8] << 56);
+			timeTobeSynched = true;
 //			printf("%lu\r\n",(unsigned long)receivedUnixTime);
 			return;
 		}
@@ -338,21 +338,22 @@ void NTPsyncTimeToRTC(uint16_t Size){
 
 }
 
-uint8_t validateChecksum(uint8_t addr, uint8_t high, uint8_t mid, uint8_t low, uint8_t checksum){
-	return checksum == (uint8_t) ~((0x55+addr+high+mid+low)&0XFF);
+uint8_t validateChecksum(uint8_t addr, uint8_t high, uint8_t mid, uint8_t low,
+		uint8_t checksum) {
+	return checksum == (uint8_t) ~((0x55 + addr + high + mid + low) & 0XFF);
 
 }
 
 /* BL0939 has no chip select: 6 bytes of 0xFF re-aligns its SPI frame counter */
-void blResetSPI(void){
-	uint8_t resetBytes[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+void blResetSPI(void) {
+	uint8_t resetBytes[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 	HAL_SPI_Transmit(&hspi1, resetBytes, 6, HAL_MAX_DELAY);
 }
 
 /* Reads one BL0939 register as a single 6-byte frame, retrying on checksum failure.
-   data[] receives {H, M, L, checksum}; returns 1 when the checksum matched */
-uint8_t blReadReg(uint8_t addr, uint8_t *data){
-	uint8_t tx[2] = {0x55, addr };
+ data[] receives {H, M, L, checksum}; returns 1 when the checksum matched */
+uint8_t blReadReg(uint8_t addr, uint8_t *data) {
+	uint8_t tx[2] = { 0x55, addr };
 	uint8_t rx[6];
 
 	for (uint8_t attempt = 0; attempt < 3; attempt++) {
@@ -396,7 +397,8 @@ void overloadResetHandler(void) {
 		resetButtonCombTScap = 0;
 	}
 
-	if (resetButtonCombTScap && (HAL_GetTick() - resetButtonCombTScap > RESET_BUT_COMB_PRESS_TIME)) {
+	if (resetButtonCombTScap
+			&& (HAL_GetTick() - resetButtonCombTScap > RESET_BUT_COMB_PRESS_TIME)) {
 
 		if (overloadAlertL1) {
 			resumel1 = true;
@@ -437,8 +439,8 @@ void overloadResetHandler(void) {
 
 }
 
-void SyncTimeToSTMrtc(void){
- 	 /* Process of Time sync when the ESP time get synced or at login. Then continiously running the RTC in the background with the help of the Vbat support */
+void SyncTimeToSTMrtc(void) {
+	/* Process of Time sync when the ESP time get synced or at login. Then continiously running the RTC in the background with the help of the Vbat support */
 
 	if (timeTobeSynched == 1) {
 		time_t setUnixTime = (time_t) (receivedUnixTime + 19800);
@@ -466,26 +468,25 @@ void SyncTimeToSTMrtc(void){
 	/*End of this individual function*/
 }
 
-void convRTCtimeToUNIXtime(void){
+void convRTCtimeToUNIXtime(void) {
 	/*This portion will help to take the time from internal RTC and shows in the terminal and convert to unix time for passing that to ESP*/
-		struct tm time;
-			HAL_RTC_GetTime(&hrtc, &rtcTime, RTC_FORMAT_BIN);
-			HAL_RTC_GetDate(&hrtc, &rtcDate, RTC_FORMAT_BIN);
+	struct tm time;
+	HAL_RTC_GetTime(&hrtc, &rtcTime, RTC_FORMAT_BIN);
+	HAL_RTC_GetDate(&hrtc, &rtcDate, RTC_FORMAT_BIN);
 	//		printf("Time: %02d:%02d:%02d\r\n", rtcTime.Hours, rtcTime.Minutes,rtcTime.Seconds);
 	//		printf("Date: %02d/%02d/20%02d\r\n", rtcDate.Date, rtcDate.Month,rtcDate.Year);
 
-			time.tm_hour = rtcTime.Hours;
-			time.tm_min = rtcTime.Minutes;
-			time.tm_sec = rtcTime.Seconds;
-			time.tm_wday = rtcDate.WeekDay;
-			time.tm_mon = rtcDate.Month - 1;
-			time.tm_mday = rtcDate.Date;
-			time.tm_year = rtcDate.Year + 100;
+	time.tm_hour = rtcTime.Hours;
+	time.tm_min = rtcTime.Minutes;
+	time.tm_sec = rtcTime.Seconds;
+	time.tm_wday = rtcDate.WeekDay;
+	time.tm_mon = rtcDate.Month - 1;
+	time.tm_mday = rtcDate.Date;
+	time.tm_year = rtcDate.Year + 100;
 
-			time.tm_isdst = 0;
+	time.tm_isdst = 0;
 
-			curTime = mktime(&time);
-
+	curTime = mktime(&time);
 
 	/*End of this individual function*/
 
@@ -536,10 +537,10 @@ void BLdataCollectionL1(void) {
 	}
 	if (okP1) {
 		int32_t tempPow = (rxDataP1[0] << 16 | rxDataP1[1] << 8 | rxDataP1[2]);
-		if(tempPow &  0x800000){
-			tempPow -=  0x1000000;
+		if (tempPow & 0x800000) {
+			tempPow -= 0x1000000;
 		}
-		powL1  = (tempPow / CALIB_POW1);
+		powL1 = (tempPow / CALIB_POW1 );
 		uartGoFlag = uartGoFlag | 0X0004;
 //	  				printf("powL1 = %.2f \r\n", powL1);
 		if ((curL1 <= 0.05 && powL1 < 0) || (curL1 <= 0.04)) {
@@ -603,10 +604,10 @@ void BLdataCollectionL2(void) {
 	}
 	if (okP2) {
 		int32_t tempPow = (rxDataP2[0] << 16 | rxDataP2[1] << 8 | rxDataP2[2]);
-		if(tempPow &  0x800000){
-			tempPow -=  0x1000000;
+		if (tempPow & 0x800000) {
+			tempPow -= 0x1000000;
 		}
-		powL2  = (tempPow / CALIB_POW2);
+		powL2 = (tempPow / CALIB_POW2);
 		uartGoFlag = uartGoFlag | 0X0040;
 		//	  				printf("powL2 = %.2f \r\n", powL2);
 		if ((curL2 <= 0.05 && powL2 < 0) || (curL2 <= 0.04)) {
@@ -666,10 +667,10 @@ void BLdataCollectionL3(void) {
 	}
 	if (okP3) {
 		int32_t tempPow = (rxDataP3[0] << 16 | rxDataP3[1] << 8 | rxDataP3[2]);
-		if(tempPow &  0x800000){
-			tempPow -=  0x1000000;
+		if (tempPow & 0x800000) {
+			tempPow -= 0x1000000;
 		}
-		powL3  = (tempPow / CALIB_POW3);
+		powL3 = (tempPow / CALIB_POW3);
 		uartGoFlag = uartGoFlag | 0X0400;
 //	  			printf("powL3 = %.2f \r\n", powL3);
 		if ((curL3 <= 0.05 && powL3 < 0) || (curL3 <= 0.04)) {
@@ -727,10 +728,10 @@ void BLdataCollectionL4(void) {
 	}
 	if (okP4) {
 		int32_t tempPow = (rxDataP4[0] << 16 | rxDataP4[1] << 8 | rxDataP4[2]);
-		if(tempPow &  0x800000){
-			tempPow -=  0x1000000;
+		if (tempPow & 0x800000) {
+			tempPow -= 0x1000000;
 		}
-		powL4  = (tempPow / CALIB_POW4);
+		powL4 = (tempPow / CALIB_POW4);
 		uartGoFlag = uartGoFlag | 0X4000;
 //	  			printf("powL4 = %.2f \r\n", powL4);
 		if ((curL4 <= 0.05 && powL4 < 0) || (curL4 <= 0.04)) {
@@ -750,47 +751,47 @@ void BLdataCollectionL4(void) {
 void storingProtectionValue() {
 	/*Protection Settings assigning condition with hiding noise of volt and current*/
 
-			if (prot[0].enabled) {
-				voltLow[0] = prot[0].lowV;
-				voltHigh[0] = prot[0].highV;
-				overload[0] = prot[0].highI;
-			} else {
-				voltLow[0] = DEFAULT_LOWVOLTAGE_LIMIT;
-				voltHigh[0] = DEFAULT_HIGHVOLTAGE_LIMIT;
-				overload[0] = DEFAULT_OVERLOAD_LIMIT;
-			}
-			if (prot[1].enabled) {
-				voltLow[1] = prot[1].lowV;
-				voltHigh[1] = prot[1].highV;
-				overload[1] = prot[1].highI;
-			} else {
-				voltLow[1] = DEFAULT_LOWVOLTAGE_LIMIT;
-				voltHigh[1] = DEFAULT_HIGHVOLTAGE_LIMIT;
-				overload[1] = DEFAULT_OVERLOAD_LIMIT;
-			}
-			if (prot[2].enabled) {
-				voltLow[2] = prot[2].lowV;
-				voltHigh[2] = prot[2].highV;
-				overload[2] = prot[2].highI;
-			} else {
-				voltLow[2] = DEFAULT_LOWVOLTAGE_LIMIT;
-				voltHigh[2] = DEFAULT_HIGHVOLTAGE_LIMIT;
-				overload[2] = DEFAULT_OVERLOAD_LIMIT;
-			}
+	if (prot[0].enabled) {
+		voltLow[0] = prot[0].lowV;
+		voltHigh[0] = prot[0].highV;
+		overload[0] = prot[0].highI;
+	} else {
+		voltLow[0] = DEFAULT_LOWVOLTAGE_LIMIT;
+		voltHigh[0] = DEFAULT_HIGHVOLTAGE_LIMIT;
+		overload[0] = DEFAULT_OVERLOAD_LIMIT;
+	}
+	if (prot[1].enabled) {
+		voltLow[1] = prot[1].lowV;
+		voltHigh[1] = prot[1].highV;
+		overload[1] = prot[1].highI;
+	} else {
+		voltLow[1] = DEFAULT_LOWVOLTAGE_LIMIT;
+		voltHigh[1] = DEFAULT_HIGHVOLTAGE_LIMIT;
+		overload[1] = DEFAULT_OVERLOAD_LIMIT;
+	}
+	if (prot[2].enabled) {
+		voltLow[2] = prot[2].lowV;
+		voltHigh[2] = prot[2].highV;
+		overload[2] = prot[2].highI;
+	} else {
+		voltLow[2] = DEFAULT_LOWVOLTAGE_LIMIT;
+		voltHigh[2] = DEFAULT_HIGHVOLTAGE_LIMIT;
+		overload[2] = DEFAULT_OVERLOAD_LIMIT;
+	}
 
-			if (prot[3].enabled) {          // UPS / Inverter limits from the ESP
-				voltLow[3] = prot[3].lowV;
-				voltHigh[3] = prot[3].highV;
-				overload[3] = prot[3].highI;
-				powerLimit4 = upsPowerLimit;
-			} else {
-				voltLow[3] = DEFAULT_LOWVOLTAGE_LIMIT;
-				voltHigh[3] = DEFAULT_HIGHVOLTAGE_LIMIT;
-				overload[3] = DEFAULT_OVERLOAD_LIMIT;
-				powerLimit4 = DEFAULT_POWER_LIMIT;
-			}
+	if (prot[3].enabled) {          // UPS / Inverter limits from the ESP
+		voltLow[3] = prot[3].lowV;
+		voltHigh[3] = prot[3].highV;
+		overload[3] = prot[3].highI;
+		powerLimit4 = upsPowerLimit;
+	} else {
+		voltLow[3] = DEFAULT_LOWVOLTAGE_LIMIT;
+		voltHigh[3] = DEFAULT_HIGHVOLTAGE_LIMIT;
+		overload[3] = DEFAULT_OVERLOAD_LIMIT;
+		powerLimit4 = DEFAULT_POWER_LIMIT;
+	}
 
-		/*End of this individual function*/
+	/*End of this individual function*/
 
 }
 
@@ -1290,139 +1291,142 @@ void SwitchoverManagement() {
 
 }
 
-void feedbackHandler(){
-	if(!(HAL_GPIO_ReadPin(CF1_GPIO_Port, CF1_Pin)) && !(rCfLowTime)){
+void feedbackHandler() {
+	if (!(HAL_GPIO_ReadPin(CF1_GPIO_Port, CF1_Pin)) && !(rCfLowTime)) {
 		rCfHighTime = 0;
 		rCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF1_GPIO_Port, CF1_Pin) && !(rCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF1_GPIO_Port, CF1_Pin) && !(rCfHighTime)) {
 		rCfLowTime = 0;
 		rCfHighTime = HAL_GetTick();
 	}
-		if(!(HAL_GPIO_ReadPin(CF2_GPIO_Port, CF2_Pin)) && !(yCfLowTime)){
+	if (!(HAL_GPIO_ReadPin(CF2_GPIO_Port, CF2_Pin)) && !(yCfLowTime)) {
 		yCfHighTime = 0;
 		yCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF2_GPIO_Port, CF2_Pin) && !(yCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF2_GPIO_Port, CF2_Pin) && !(yCfHighTime)) {
 		yCfLowTime = 0;
 		yCfHighTime = HAL_GetTick();
 	}
 
-	if(!(HAL_GPIO_ReadPin(CF3_GPIO_Port, CF3_Pin)) && !(bCfLowTime)){
+	if (!(HAL_GPIO_ReadPin(CF3_GPIO_Port, CF3_Pin)) && !(bCfLowTime)) {
 		bCfHighTime = 0;
 		bCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF3_GPIO_Port, CF3_Pin) && !(bCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF3_GPIO_Port, CF3_Pin) && !(bCfHighTime)) {
 		bCfLowTime = 0;
 		bCfHighTime = HAL_GetTick();
 	}
 
-	if(!(HAL_GPIO_ReadPin(CF4_GPIO_Port, CF4_Pin)) && !(ryCfLowTime)){
+	if (!(HAL_GPIO_ReadPin(CF4_GPIO_Port, CF4_Pin)) && !(ryCfLowTime)) {
 		ryCfHighTime = 0;
 		ryCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF4_GPIO_Port, CF4_Pin) && !(ryCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF4_GPIO_Port, CF4_Pin) && !(ryCfHighTime)) {
 		ryCfLowTime = 0;
 		ryCfHighTime = HAL_GetTick();
 	}
 
-	if(!(HAL_GPIO_ReadPin(CF5_GPIO_Port, CF5_Pin)) && !(ybCfLowTime)){
+	if (!(HAL_GPIO_ReadPin(CF5_GPIO_Port, CF5_Pin)) && !(ybCfLowTime)) {
 		ybCfHighTime = 0;
 		ybCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF5_GPIO_Port, CF5_Pin) && !(ybCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF5_GPIO_Port, CF5_Pin) && !(ybCfHighTime)) {
 		ybCfLowTime = 0;
 		ybCfHighTime = HAL_GetTick();
 	}
 
-	if(!(HAL_GPIO_ReadPin(CF6_GPIO_Port, CF6_Pin)) && !(brCfLowTime)){
+	if (!(HAL_GPIO_ReadPin(CF6_GPIO_Port, CF6_Pin)) && !(brCfLowTime)) {
 		brCfHighTime = 0;
 		brCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF6_GPIO_Port, CF6_Pin) && !(brCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF6_GPIO_Port, CF6_Pin) && !(brCfHighTime)) {
 		brCfLowTime = 0;
 		brCfHighTime = HAL_GetTick();
 	}
 
-	if(!(HAL_GPIO_ReadPin(CF7_GPIO_Port, CF7_Pin)) && !(invCfLowTime)){
+	if (!(HAL_GPIO_ReadPin(CF7_GPIO_Port, CF7_Pin)) && !(invCfLowTime)) {
 		invCfHighTime = 0;
 		invCfLowTime = HAL_GetTick();
-	}else if(HAL_GPIO_ReadPin(CF7_GPIO_Port, CF7_Pin) && !(invCfHighTime)){
+	} else if (HAL_GPIO_ReadPin(CF7_GPIO_Port, CF7_Pin) && !(invCfHighTime)) {
 		invCfLowTime = 0;
 		invCfHighTime = HAL_GetTick();
 	}
 
-
-
-
-	if (rCfLowTime && ((HAL_GetTick() - rCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (rCfLowTime
+			&& ((HAL_GetTick() - rCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		rCfState = true;
-		contactorStatus |= 1<<0;
-	} else if (rCfHighTime && ((HAL_GetTick() - rCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 0;
+	} else if (rCfHighTime
+			&& ((HAL_GetTick() - rCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		rCfState = false;
-		contactorStatus &= ~(1<<0);
+		contactorStatus &= ~(1 << 0);
 	}
 
-
-	if (yCfLowTime && ((HAL_GetTick() - yCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (yCfLowTime
+			&& ((HAL_GetTick() - yCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		yCfState = true;
-		contactorStatus |= 1<<1;
-	} else if (yCfHighTime && ((HAL_GetTick() - yCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 1;
+	} else if (yCfHighTime
+			&& ((HAL_GetTick() - yCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		yCfState = false;
-		contactorStatus &= ~(1<<1);
+		contactorStatus &= ~(1 << 1);
 	}
 
-
-	if (bCfLowTime && ((HAL_GetTick() - bCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (bCfLowTime
+			&& ((HAL_GetTick() - bCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		bCfState = true;
-		contactorStatus |= 1<<2;
-	} else if (bCfHighTime && ((HAL_GetTick() - bCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 2;
+	} else if (bCfHighTime
+			&& ((HAL_GetTick() - bCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		bCfState = false;
-		contactorStatus &= ~(1<<2);
+		contactorStatus &= ~(1 << 2);
 	}
 
-
-	if (ryCfLowTime && ((HAL_GetTick() - ryCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (ryCfLowTime
+			&& ((HAL_GetTick() - ryCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		ryCfState = true;
-		contactorStatus |= 1<<3;
-	} else if (ryCfHighTime && ((HAL_GetTick() - ryCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 3;
+	} else if (ryCfHighTime
+			&& ((HAL_GetTick() - ryCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		ryCfState = false;
-		contactorStatus &= ~(1<<3);
+		contactorStatus &= ~(1 << 3);
 	}
 
-
-	if (ybCfLowTime && ((HAL_GetTick() - ybCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (ybCfLowTime
+			&& ((HAL_GetTick() - ybCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		ybCfState = true;
-		contactorStatus |= 1<<4;
-	} else if (ybCfHighTime && ((HAL_GetTick() - ybCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 4;
+	} else if (ybCfHighTime
+			&& ((HAL_GetTick() - ybCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		ybCfState = false;
-		contactorStatus &= ~(1<<4);
+		contactorStatus &= ~(1 << 4);
 	}
 
-
-	if (brCfLowTime && ((HAL_GetTick() - brCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (brCfLowTime
+			&& ((HAL_GetTick() - brCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		brCfState = true;
-		contactorStatus |= 1<<5;
-	} else if (brCfHighTime && ((HAL_GetTick() - brCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 5;
+	} else if (brCfHighTime
+			&& ((HAL_GetTick() - brCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		brCfState = false;
-		contactorStatus &= ~(1<<5);
+		contactorStatus &= ~(1 << 5);
 	}
 
-
-	if (invCfLowTime && ((HAL_GetTick() - invCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+	if (invCfLowTime
+			&& ((HAL_GetTick() - invCfLowTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		invCfState = true;
-		contactorStatus |= 1<<6;
-	} else if (invCfHighTime && ((HAL_GetTick() - invCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
+		contactorStatus |= 1 << 6;
+	} else if (invCfHighTime
+			&& ((HAL_GetTick() - invCfHighTime) >= CONTACTOR_DEBOUNCE_DELAY)) {
 		invCfState = false;
-		contactorStatus &= ~(1<<6);
+		contactorStatus &= ~(1 << 6);
 	}
 }
 
-
-
 enum contactorStatus PhysicalFailFaultFinder() {
-
 
 	/*Implement the CT reverse direction connection by using the negative power value by the BL0939. Before this inclusion remove the safe code which is if(curL1<0.03) pow=0;*/
 	/*To do: If physical contactor feedback failed with the help of the relay and contactor feedback state should be same*/
-	
 
 	/*To do: Charging Input of the battery is control by the relay, that relay need to OFF when Battery output is enable. */
-	if((((rCfState && rMainRelayState) || (yCfState && yMainRelayState) || (bCfState && bMainRelayState)) && !upsAuxRelayState) || (upsMainRelayState && upsAuxRelayState)){
+	if ((((rCfState && rMainRelayState) || (yCfState && yMainRelayState)
+			|| (bCfState && bMainRelayState)) && !upsAuxRelayState)
+			|| (upsMainRelayState && upsAuxRelayState)) {
 		return MALFUNCTION;
 	}
 
@@ -1438,9 +1442,10 @@ enum contactorStatus PhysicalFailFaultFinder() {
 		return DANGER;
 	} else if (conductingContactorCount == 3) {
 		return SAFE;
-	} else if (conductingContactorCount == 1 && upsMainRelayState && invCfState) {
+	} else if (conductingContactorCount == 1 && upsMainRelayState
+			&& invCfState) {
 		return SAFE;
-	} else{
+	} else {
 		return WARNING;
 	}
 
