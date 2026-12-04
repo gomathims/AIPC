@@ -65,30 +65,30 @@
 
 
 
-//after 2nd time the calibrated value is not correct for R current #define CALIB_CUR1 298494.20988
-//after 2nd time the calibrated value is not correct for INV current #define CALIB_CUR4 298616.88118
+//after 2nd time the calibrated value is not correct for R current #define CALIB_CUR1 305921.68906
+//after 2nd time the calibrated value is not correct for INV current #define CALIB_CUR4 309651.718865
 
 #define CALIB_VOL1 17338.36190
-#define CALIB_CUR1 305921.68906
+#define CALIB_CUR1 298494.20988
 #define CALIB_POW1 840.640361
-#define CALIB_ENE1 4667.50266786
+#define CALIB_ENE1 6718.92585
 
 #define CALIB_VOL2 17324.5952
 #define CALIB_CUR2 298176.40990
 #define CALIB_POW2 864.23208
-#define CALIB_ENE2 5667.50266786
+#define CALIB_ENE2 6718.92585
 
 
 #define CALIB_VOL3 17319.6761
 #define CALIB_CUR3 298003.33647
 #define CALIB_POW3 865.78497
-#define CALIB_ENE3 5000.96266786
+#define CALIB_ENE3 8717.13439
 
 
 #define CALIB_VOL4 17319.6761
-#define CALIB_CUR4 309651.718865
+#define CALIB_CUR4 298616.88118
 #define CALIB_POW4 865.07915
-#define CALIB_ENE4 5000.96266786
+#define CALIB_ENE4 7097.40294
 
 //#define CALIB_VOL 1
 //#define CALIB_CUR 1
@@ -111,9 +111,25 @@
 #define DEFAULT_HIGHVOLTAGE_LIMIT 270
 #define DEFAULT_OVERLOAD_LIMIT 20
 
+#define EVENT_SEND_HEADER1 0XEE
+#define EVENT_SEND_HEADER2 0XAE
+/* Event frame STM -> ESP:
+ * [0]=0xEE [1]=0xAE [2]=LEN(8) [3..6]=time uint32 LE [7..10]=eventFlag uint32 LE
+ * [11]=checksum = ~(sum of bytes [2..10])                     total 12 bytes */
+#define EVENT_PAYLOAD_LEN 8
+#define EVENT_FRAME_LEN   (2 + 1 + EVENT_PAYLOAD_LEN + 1)
+
+#define USER_ACK_HEADER1 0xEF
+#define USER_ACK_HEADER2 0xFE
+#define USER_FRAME_LEN  8
+
+
+
+
 #define DEFAULT_POWER_LIMIT 3000
 
 #define CONTACTOR_SETTLE_DELAY 500
+
 
 
 
@@ -145,9 +161,14 @@ uint8_t rxDataE1[4], rxDataE2[4], rxDataE3[4], rxDataE4[4];
  float  powL1, powL2, powL3, powL4;
  float  eneL1, eneL2, eneL3, eneL4;
 
-unsigned short uartGoFlag;			//0b->v1, 1b->c1, 2b->p1, 3b->e1, 4b->v2, 5b->c2, 6b->p2, 7b->e2, 8b->v3, 9b->c3, 10b->p3, 11b->e3, 12b->v4, 13b->c4, 14b->p4, 15b->e4.
-unsigned short relayStatus;        //0b->rMainRelay, 1b->yMainRelay, 2b->bMainRelay, 3b->ryAuxRelay, 4b->yrAuxRelay, 5b->ybAuxRelay, 6b->byAuxRelay, 7b->rbAuxRelay, 8b->brAuxRelay, 9b->upsMainRelay, 10b->upsAuxRelay, 11,12,13,14,15b->NILL.
-uint8_t contactorStatus;          //0b->CF1, 1b->CF2, 2b->CF3, 3b->CF4, 4b->CF5,5b->CF6, 6b->CF7, 7b->NILL
+unsigned short uartGoFlag;
+/*0b->v1, 1b->c1, 2b->p1, 3b->e1, 4b->v2, 5b->c2, 6b->p2, 7b->e2, 8b->v3, 9b->c3, 10b->p3,
+11b->e3, 12b->v4, 13b->c4, 14b->p4, 15b->e4.*/
+unsigned short relayStatus;
+/*0b->rMainRelay, 1b->yMainRelay, 2b->bMainRelay, 3b->ryAuxRelay, 4b->yrAuxRelay, 5b->ybAuxRelay, 6b->byAuxRelay, 7b->rbAuxRelay, 8b->brAuxRelay,
+ *  9b->upsMainRelay, 10b->upsAuxRelay, 11,12,13,14,15b->NILL.*/
+uint8_t contactorStatus;
+/*0b->CF1, 1b->CF2, 2b->CF3, 3b->CF4, 4b->CF5,5b->CF6, 6b->CF7, 7b->NILL*/
 
 volatile bool healthyRphase,healthyYphase,healthyBphase,healthyUPS;
 volatile bool rMainRelayState, yMainRelayState, bMainRelayState, ryAuxRelayState, yrAuxRelayState, ybAuxRelayState, byAuxRelayState, rbAuxRelayState, brAuxRelayState, upsMainRelayState, upsAuxRelayState;
@@ -182,7 +203,11 @@ volatile static bool timeTobeSynched = false;
 float bateryVoltage;
 
 
-volatile uint32_t  eventFlag, previousEventFlag;   //eventFlag- 0b->R on/off, 1b->Y on/off, 2b->B on/off, 3b->YRaux on/off, 4b->BRaux on/off, 5b->RYaux on/off, 6b->BYaux on/off, 7b->RBaux on/off, 8b->YBaux on/off, 9b->UPS on/off, 10b->UPSaux on/off, 11b->overloadR on/off, 12b->overloadY on/off, 13b->overloadB on/off, 14b->overloadUPS on/off, 15b-> overPowerConsumptionUPS, 16n->STMrestart
+volatile uint32_t  eventFlag, previousEventFlag;
+/*eventFlag- 0b->R on/off, 1b->Y on/off, 2b->B on/off, 3b->YRaux on/off, 4b->BRaux on/off, 5b->RYaux on/off, 6b->BYaux on/off, 7b->RBaux on/off,
+ * 8b->YBaux on/off, 9b->UPS on/off, 10b->UPSaux on/off, 11b->overloadR on/off, 12b->overloadRY on/off, 13b->overloadRB on/off, 14b->overloadY on/off,
+ *  15b-> overloadYR on/off,16b->overloadYB on/off, 17b->overloadB on/off, 18b-> overloadBR on/off, 19b-> overloadBY on/off, 20b-> overload UPS,
+ *  21b -> overpowerUPS, 22b-> switch over Failed alert for phases, 23b-> switch over failed alert for UPS */
 volatile bool eventPassed;
 typedef struct event{
 	time_t carryEventTime;
@@ -190,8 +215,8 @@ typedef struct event{
 }event;
 
 event arrEvent[20];
-uint8_t headerEventSend = 0XEE;
-uint8_t structTemp[sizeof(arrEvent[0])+2];
+const uint8_t headerEventSend = 0XEE;
+uint8_t structTemp[EVENT_FRAME_LEN];
 
 int8_t eventWriteIndex = -1;
 uint32_t preSentTime;
@@ -202,6 +227,11 @@ bool rCfState,yCfState,bCfState,ryCfState,ybCfState,brCfState,invCfState;
 volatile uint32_t rCfHighTime,yCfHighTime,bCfHighTime,ryCfHighTime,ybCfHighTime,brCfHighTime,invCfHighTime, rCfLowTime,yCfLowTime,bCfLowTime,ryCfLowTime,ybCfLowTime,brCfLowTime,invCfLowTime;
 volatile float lastRcur,lastRpow,lastYcur,lastYpow,lastBcur,lastBpow,lastUPScur,lastUPSpow;
 volatile uint32_t preAuxOnTime;
+
+uint32_t userAckFlag;
+
+volatile bool overloadOccures;
+
 
 
 RTC_TimeTypeDef rtcTime;
@@ -228,6 +258,7 @@ static void MX_SPI1_Init(void);
 /* USER CODE BEGIN PFP */
 void UARTcollection(uint16_t Size);
 void NTPsyncTimeToRTC(uint16_t Size);
+void ackReceivingBuff(uint16_t Size);
 void storingProtectionValue(void);
 
 /* USER CODE END PFP */
@@ -263,6 +294,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size) {
 		otaStartRxIncomming(Uart3RXbuffer, Size); // <-- add: catch AA55A55A / BB44B44B
 		NTPsyncTimeToRTC(Size);
 		UARTcollection(Size);
+		ackReceivingBuff(Size);
 		HAL_UARTEx_ReceiveToIdle_DMA(&huart3, Uart3RXbuffer, BUF_SIZE);
 		__HAL_DMA_DISABLE_IT(huart3.hdmarx, DMA_IT_HT);
 
@@ -338,6 +370,31 @@ void NTPsyncTimeToRTC(uint16_t Size) {
 
 }
 
+void ackReceivingBuff(uint16_t Size) {
+	if (Size < USER_FRAME_LEN) {
+		return;
+	}
+	for (uint16_t i = 0; i + USER_FRAME_LEN <= Size; i++) {
+		const uint8_t *f = &Uart3RXbuffer[i];
+		if (f[0] != USER_ACK_HEADER1 || f[1] != USER_ACK_HEADER2) {
+			continue;
+		}
+		if (f[2] != sizeof(uint32_t)) {
+			continue;
+		}
+
+		uint8_t sum = 0;
+		for (int k = 2; k < USER_FRAME_LEN - 1; k++) {
+			sum += f[k];
+		}
+		if ((uint8_t) ~sum != f[USER_FRAME_LEN - 1]) {
+			continue;
+		}
+		memcpy(&userAckFlag, &f[3], sizeof(userAckFlag));
+		return;
+	}
+
+}
 uint8_t validateChecksum(uint8_t addr, uint8_t high, uint8_t mid, uint8_t low,
 		uint8_t checksum) {
 	return checksum == (uint8_t) ~((0x55 + addr + high + mid + low) & 0XFF);
@@ -371,6 +428,17 @@ uint8_t blReadReg(uint8_t addr, uint8_t *data) {
 	return 0;
 }
 
+uint8_t getLiveContactorCount(){
+	uint8_t liveContactorCount = 0;
+	for (int i = 0; i < 7; i++) {
+		if ((contactorStatus & (1 << i))) {
+			liveContactorCount++;
+		}
+	}
+
+	return liveContactorCount;
+}
+
 void batteryCalculation(void) {
 	/*Process of monitoring the battery percentage with the help of inbuilt ADC channel connection */
 	HAL_ADC_Start(&hadc1);
@@ -399,6 +467,7 @@ void overloadResetHandler(void) {
 
 	if (resetButtonCombTScap
 			&& (HAL_GetTick() - resetButtonCombTScap > RESET_BUT_COMB_PRESS_TIME)) {
+		overloadOccures = 0;
 
 		if (overloadAlertL1) {
 			resumel1 = true;
@@ -838,7 +907,7 @@ void overloadMonitoring() {
 			overloadAlertL2 = true;
 
 			//This is event noting to manage the logs
-			eventFlag = (eventFlag | (1 << 12));
+			eventFlag = (eventFlag | (1 << 14));
 		}
 	} else {
 		overloadAlertL2StartTime = 0;
@@ -854,7 +923,7 @@ void overloadMonitoring() {
 			overloadAlertL3 = true;
 
 			//This is event noting to manage the logs
-			eventFlag = (eventFlag | (1 << 13));
+			eventFlag = (eventFlag | (1 << 17));
 		}
 	} else {
 		overloadAlertL3StartTime = 0;
@@ -870,7 +939,7 @@ void overloadMonitoring() {
 			overloadAlertL4 = true;
 
 			//This is event noting to manage the logs
-			eventFlag = (eventFlag | (1 << 14));
+			eventFlag = (eventFlag | (1 << 20));
 
 		}
 	} else {
@@ -887,7 +956,7 @@ void overloadMonitoring() {
 			overPowerAlertL4 = true;
 
 			//to do; need to add the log further
-			eventFlag = (eventFlag | (1 << 15));
+			eventFlag = (eventFlag | (1 << 21));
 		}
 	} else {
 		overPowerAlertL4StartTime = 0;
@@ -897,7 +966,7 @@ void overloadMonitoring() {
 	//Resume for the Recovery from overload of all phases.After remove this comment once you done the recovery process
 	if (overloadAlertL1 && resumel1) {
 		overloadAlertL1 = false;
-		resumel1 = 0;
+		resumel1 = false;
 		overloadAlertL1StartTime = 0;
 		/*This is event noting to manage the logs*/
 		eventFlag = (eventFlag & (~(1 << 11)));
@@ -905,51 +974,57 @@ void overloadMonitoring() {
 	if(overloadAlertL1ryAux && resumery){
 		overloadAlertL1ryAux = false;
 		resumery = false;
+		eventFlag = (eventFlag & (~(1 << 12)));
 	}
 	if(overloadAlertL1rbAux && resumerb){
 		overloadAlertL1rbAux = false;
 		resumerb = false;
+		eventFlag = (eventFlag & (~(1 << 13)));
 	}
 
 	if (overloadAlertL2 && resumel2) {
 		overloadAlertL2 = false;
-		resumel2 = 0;
+		resumel2 =  false;
 		overloadAlertL2StartTime = 0;
 		/*This is event noting to manage the logs*/
-		eventFlag = (eventFlag & (~(1 << 12)));
+		eventFlag = (eventFlag & (~(1 << 14)));
 	}
 	if(overloadAlertL2ybAux && resumeyb){
 		overloadAlertL2ybAux = false;
 		resumeyb = false;
+		eventFlag = (eventFlag & (~(1 << 16)));
 	}
 	if(overloadAlertL2yrAux && resumeyr){
 		overloadAlertL2yrAux = false;
 		resumeyr = false;
+		eventFlag = (eventFlag & (~(1 << 15)));
 	}
 
 	if (overloadAlertL3 && resumel3) {
 		overloadAlertL3 = false;
-		resumel3 = 0;
+		resumel3 = false;
 		overloadAlertL3StartTime = 0;
 		/*This is event noting to manage the logs*/
-		eventFlag = (eventFlag & (~(1 << 13)));
+		eventFlag = (eventFlag & (~(1 << 17)));
 	}
 	if(overloadAlertL3brAux && resumebr){
 		overloadAlertL3brAux = false;
 		resumebr = false;
+		eventFlag = (eventFlag & (~(1 << 19)));
 	}
 	if(overloadAlertL3byAux && resumeby){
 		overloadAlertL3byAux = false;
 		resumeby = false;
+		eventFlag = (eventFlag & (~(1 << 18)));
 	}
 	if ((overloadAlertL4 || overPowerAlertL4) && resumel4) {
 
 		/*This is event noting to manage the logs*/
 		if (overloadAlertL4) {
-			eventFlag = (eventFlag & (~(1 << 14)));
+			eventFlag = (eventFlag & (~(1 << 20)));
 		}
 		if (overPowerAlertL4) {
-			eventFlag = (eventFlag & (~(1 << 15)));
+			eventFlag = (eventFlag & (~(1 << 21)));
 		}
 		// Need to implement the log for the over power of UPS
 		overloadAlertL4 = false;
@@ -972,6 +1047,7 @@ void SwitchoverManagement() {
 			overloadAlertL1ryAux = true;
 			overloadAlertL1 = false;
 			overloadAlertL1StartTime = 0;
+			eventFlag = (eventFlag | (1 << 12));
 			eventFlag = (eventFlag & (~(1 << 11)));
 
 		} else if (rMainRelayState && rbAuxRelayState) {
@@ -979,25 +1055,25 @@ void SwitchoverManagement() {
 			overloadAlertL1rbAux = true;
 			overloadAlertL1 = false;
 			overloadAlertL1StartTime = 0;
+			eventFlag = (eventFlag | (1 << 13));
 			eventFlag = (eventFlag & (~(1 << 11)));
 
 		} else if (rMainRelayState) {
 			rMainRelayTurnOff();
 			overloadAlertL1 = true;
+			eventFlag = (eventFlag | (1 << 11));
 
 		}
+		overloadOccures =1;
 	} else if (!healthyRphase) {
 		if (rMainRelayState || rCfState) {
 			// Function to OFF the relay once, inside it should OFF the Aux of the R main relay
 			rMainRelayTurnOff();
-			// give some delay if not feedback
-			//						HAL_Delay(500);
+			//should give some delay if not feedback
 
-		} else if (overloadAlertL1 && ((ryCfState || yrAuxRelayState) || (brCfState || brAuxRelayState))) {
-			rIncomingAuxRelayOff();
 		}
 		if (healthyYphase && yMainRelayState /*&& yCfState*/ && healthyBphase && bMainRelayState /*&& bCfState*/ && !yrAuxRelayState
-				&& !brAuxRelayState && !overloadAlertL1 && !overloadAlertL2
+				&& !brAuxRelayState && !overloadAlertL2
 				&& !overloadAlertL3 && !rCfState && !ryCfState && !brCfState
 				&& !invCfState && ((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY)) {	 //prevention condition
 			// choose any one of the phase with the help of the current
@@ -1015,11 +1091,12 @@ void SwitchoverManagement() {
 				yrAuxRelayTurnOn();
 				preAuxOnTime = HAL_GetTick();
 
+			} else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+				//not to changeover the relay, give alert
+				eventFlag = (eventFlag | (1 << 22));
+
 			}
-			// else {
-			// 	yrAuxRelayTurnOn();
-			// }
-		} else if (!overloadAlertL1) {
+		} else if (healthyYphase || healthyBphase) {
 			if (healthyYphase && yMainRelayState /*&& yCfState*/ && !overloadAlertL2 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState && !invCfState) {
 				// ON the Y phase Aux to the R main once
 				if(((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && (!ybAuxRelayState && !ybCfState) && ((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux){
@@ -1029,6 +1106,11 @@ void SwitchoverManagement() {
 				}
 				else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL2 + lastRcur) < overload[1]) && !overloadAlertL2yrAux) {//(((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2yrAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					yrAuxRelayTurnOn();
+				}
+				else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+					//not to changeover the relay, give alert
+					eventFlag = (eventFlag | (1 << 22));
+
 				}
 
 			} else if (healthyBphase && bMainRelayState /*&& bCfState*/ && !overloadAlertL3 && !yrAuxRelayState && !brAuxRelayState && !rCfState && !ryCfState && !brCfState && !invCfState) {
@@ -1040,19 +1122,21 @@ void SwitchoverManagement() {
 				}
 				else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL3 + lastRcur) < overload[2]) && !overloadAlertL3brAux) {   //(((lastRcur + lastYcur + lastBcur) < overload[2]) && !overloadAlertL3brAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					brAuxRelayTurnOn();
+				}else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+					//not to changeover the relay, give alert
+					eventFlag = (eventFlag | (1 << 22));
+
 				}
 
-			} else {
-				//not to changeover the relay
 			}
 		}
 
-	} else if (healthyRphase && !overloadAlertL1) {
+	} else if (healthyRphase) {
 		if (!rMainRelayState && !rCfState && !invCfState) {
 			if (yrAuxRelayState || brAuxRelayState || ryCfState || brCfState) {
 				// function to OFF the all Aux from other phase to R phases
 				rIncomingAuxRelayOff();
-				//							HAL_Delay(500);
+				//should give some delay if not feedback
 			}
 
 			// give some delay if not feedback
@@ -1073,31 +1157,31 @@ void SwitchoverManagement() {
 			overloadAlertL2yrAux = true;
 			overloadAlertL2 = false;
 			overloadAlertL2StartTime = 0;
-			eventFlag = (eventFlag & (~(1 << 12)));
+			eventFlag = (eventFlag | (1 << 15));
+			eventFlag = (eventFlag & (~(1 << 14)));
 
 		} else if (yMainRelayState && ybAuxRelayState) {
 			ybAuxRelayTurnOff();
 			overloadAlertL2ybAux = true;
 			overloadAlertL2 = false;
 			overloadAlertL2StartTime = 0;
-			eventFlag = (eventFlag & (~(1 << 12)));
+			eventFlag = (eventFlag | (1 << 16));
+			eventFlag = (eventFlag & (~(1 << 14)));
 
 		} else if (yMainRelayState) {
 			yMainRelayTurnOff();
 			overloadAlertL2 = true;
+			eventFlag = (eventFlag | (1 << 14));
 
 		}
+		overloadOccures =1;
 	} else if (!healthyYphase) {
 		if (yMainRelayState || yCfState) {
 			// Function to OFF the relay once, inside it should OFF the Aux of the Y main relay
 			yMainRelayTurnOff();
-			// give some delay if not feedback
-			//						HAL_Delay(500);
 
-		} else if (overloadAlertL2 && ((ryCfState || ryAuxRelayState) || (ybCfState || byAuxRelayState))) {
-			yIncomingAuxRelayOff();
 		}
-		if (healthyRphase && rMainRelayState /*&& rCfState*/ && healthyBphase && bMainRelayState /*&& bCfState*/ && !ryAuxRelayState&& !byAuxRelayState && !overloadAlertL2 && !overloadAlertL1
+		if (healthyRphase && rMainRelayState /*&& rCfState*/ && healthyBphase && bMainRelayState /*&& bCfState*/ && !ryAuxRelayState&& !byAuxRelayState && !overloadAlertL1
 				&& !overloadAlertL3 && !yCfState && !ryCfState && !ybCfState && !invCfState && ((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY)) {
 			//prevention condition
 			// choose any one of the phase with the help of the current
@@ -1115,12 +1199,13 @@ void SwitchoverManagement() {
 				ryAuxRelayTurnOn();
 					preAuxOnTime = HAL_GetTick();
 
-			}
-//							else {
-//								ryAuxRelayTurnOn();
-//							}
+			} else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+				//not to changeover the relay, give alert
+				eventFlag = (eventFlag | (1 << 22));
 
-		} else if (!overloadAlertL2) {
+			}
+
+		} else if (healthyRphase || healthyBphase) {
 			if (healthyRphase && rMainRelayState /*&& rCfState*/ && !overloadAlertL1 && !ryAuxRelayState
 					&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState
 					&& !invCfState) {
@@ -1133,6 +1218,11 @@ void SwitchoverManagement() {
 				else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL1 + lastYcur) < overload[0]) &&  !overloadAlertL1ryAux){ // (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1ryAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					ryAuxRelayTurnOn();
 				}
+				else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+					//not to changeover the relay, give alert
+					eventFlag = (eventFlag | (1 << 22));
+
+				}
 			} else if (healthyBphase && bMainRelayState /*&& bCfState*/ && !overloadAlertL3 && !ryAuxRelayState
 					&& !byAuxRelayState && !yCfState && !ryCfState && !ybCfState
 					&& !invCfState) {
@@ -1141,26 +1231,26 @@ void SwitchoverManagement() {
 					byAuxRelayTurnOn();
 					preAuxOnTime = HAL_GetTick();
 
-				}
-				else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL3+lastYcur) < overload[2]) && !overloadAlertL3byAux) { //(((lastRcur + lastYcur + lastBcur) < overload[2])  && !overloadAlertL3byAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				}else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL3+lastYcur) < overload[2]) && !overloadAlertL3byAux) { //(((lastRcur + lastYcur + lastBcur) < overload[2])  && !overloadAlertL3byAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					byAuxRelayTurnOn();
+				}else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+					//not to changeover the relay, give alert
+					eventFlag = (eventFlag | (1 << 22));
+
 				}
-			} else {
-				//not to change over the relay
 			}
 
 		}
 
-	} else if (healthyYphase && !overloadAlertL2) {
+	} else if (healthyYphase) {
 		if (!yMainRelayState && !yCfState && !invCfState) {
 			if (ryAuxRelayState || byAuxRelayState || ryCfState || ybCfState) {
 				// function to OFF the all Aux from other phase to Y phases
 				yIncomingAuxRelayOff();
-				// give some delay if not feedback
-				//							HAL_Delay(500);
+				// should give some delay if not feedback
+
 			}
 			// Turn ON the Y main relay
-//							if(!ryCfState && !ybCfState){
 			if ((!ryCfState && !ryAuxRelayState)
 					&& (!ybCfState && !byAuxRelayState)) {
 				yMainRelayTurnOn();
@@ -1176,33 +1266,35 @@ void SwitchoverManagement() {
 			overloadAlertL3byAux = true;
 			overloadAlertL3 = false;
 			overloadAlertL3StartTime = 0;
-			eventFlag = (eventFlag & (~(1 << 13)));
+			eventFlag = (eventFlag | (1 << 18));
+			eventFlag = (eventFlag & (~(1 << 17)));
 
 		} else if (bMainRelayState && brAuxRelayState) {
 			brAuxRelayTurnOff();
 			overloadAlertL3brAux = true;
 			overloadAlertL3 = false;
 			overloadAlertL3StartTime = 0;
-			eventFlag = (eventFlag & (~(1 << 13)));
+			eventFlag = (eventFlag | (1 << 19));
+			eventFlag = (eventFlag & (~(1 << 17)));
 
 		} else if (bMainRelayState) {
 			bMainRelayTurnOff();
 			overloadAlertL3 = true;
+			eventFlag = (eventFlag | (1 << 17));
 
 		}
+		overloadOccures =1;
 	} else if (!healthyBphase) {
 		if (bMainRelayState || bCfState) {
 			// Function to OFF the relay once, inside it should OFF the Aux of the B main relay
 			bMainRelayTurnOff();
-			// give some delay if not feedback
-			//						HAL_Delay(500);
+			//should give some delay if not feedback
 
-		} else if (overloadAlertL3 && ((brCfState || rbAuxRelayState) || (ybCfState || ybAuxRelayState))) {
-			bIncomingAuxRelayOff();
+
 		}
 		if (healthyRphase && rMainRelayState /*&& rCfState*/ && healthyYphase && yMainRelayState /*&& yCfState*/ && !overloadAlertL1
 				&& !overloadAlertL2 && !rbAuxRelayState && !ybAuxRelayState
-				&& !overloadAlertL3 && !bCfState && !brCfState && !ybCfState
+				&& !bCfState && !brCfState && !ybCfState
 				&& !invCfState && ((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY)) {		//prevention condition
 			// choose any one of the phase with the help of the current
 			// with that phase ON the the Aux to the the R phase once
@@ -1219,21 +1311,25 @@ void SwitchoverManagement() {
 				rbAuxRelayTurnOn();
 				preAuxOnTime = HAL_GetTick();
 
-			}
-//							else {
-//								rbAuxRelayTurnOn();
-//							}
+			} else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+				//not to changeover the relay, give alert
+				eventFlag = (eventFlag | (1 << 22));
 
-		} else if (!overloadAlertL3) {
+			}
+
+		} else if (healthyRphase || healthyYphase) {
 			if (healthyRphase && rMainRelayState /*&& rCfState*/ && !overloadAlertL1 && !rbAuxRelayState && !ybAuxRelayState && !bCfState && !brCfState && !ybCfState && !invCfState) {
 				// ON the Y phase Aux to the R main once
 				if(((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && (!ryAuxRelayState && !ryCfState) && ((curL1 + lastBcur)< overload[0]) && !overloadAlertL1rbAux){
 					rbAuxRelayTurnOn();
 						preAuxOnTime = HAL_GetTick();
 
-				}
-				else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL1 + lastBcur)< overload[0]) && !overloadAlertL1rbAux) { // (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				}else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL1 + lastBcur)< overload[0]) && !overloadAlertL1rbAux) { // (((lastRcur + lastYcur + lastBcur) < overload[0]) && !overloadAlertL1rbAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 					rbAuxRelayTurnOn();
+				}else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+					//not to changeover the relay, give alert
+					eventFlag = (eventFlag | (1 << 22));
+
 				}
 			} else if (healthyYphase && yMainRelayState /*&& yCfState*/ && !overloadAlertL2 && !rbAuxRelayState
 					&& !ybAuxRelayState && !bCfState && !brCfState && !ybCfState
@@ -1243,26 +1339,26 @@ void SwitchoverManagement() {
 					ybAuxRelayTurnOn();
 					preAuxOnTime = HAL_GetTick();
 
-				}
-				else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL2 + lastBcur)< overload[1]) && !overloadAlertL2ybAux) { // (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
+				}else if (((HAL_GetTick() - preAuxOnTime) > CONTACTOR_SETTLE_DELAY) && ((curL2 + lastBcur)< overload[1]) && !overloadAlertL2ybAux) { // (((lastRcur + lastYcur + lastBcur) < overload[1]) && !overloadAlertL2ybAux) {	//if one phase available after healthy aux1 latches the curLx will reflect lately so we are using lastXcur instad of curLx
 
 					ybAuxRelayTurnOn();
+				}else if(!invCfState && !upsMainRelayState && ((HAL_GetTick() - preAuxOnTime) > 2000) && !overloadOccures){
+					//not to changeover the relay, give alert
+					eventFlag = (eventFlag | (1 << 22));
+
 				}
-			} else {
-				//not to change over the relay
 			}
 
 		}
-	} else if (healthyBphase && !overloadAlertL3) {
+	} else if (healthyBphase) {
 		if (!bMainRelayState && !bCfState && !invCfState) {
 			if (rbAuxRelayState || ybAuxRelayState || brCfState || ybCfState) {
 				// function to OFF the all Ax from other phase to B phases
 				bIncomingAuxRelayOff();
-				// give some delay if not feedback
-				//							HAL_Delay(500);
+				//should give some delay if not feedback
+
 			}
 			// Turn ON the B main relay
-//							if(!brCfState && !ybCfState){
 			if ((!brCfState && !rbAuxRelayState)
 					&& (!ybCfState && !ybAuxRelayState)) {
 				bMainRelayTurnOn();
@@ -1278,9 +1374,16 @@ void SwitchoverManagement() {
 			&& !healthyYphase && !healthyBphase && !rMainRelayState
 			&& !yMainRelayState && !bMainRelayState && !rCfState && !yCfState
 			&& !bCfState && !ryCfState && !ybCfState && !brCfState) {
+
 		if (!invCfState && ((lastRpow + lastYpow + lastBpow) < powerLimit4)) {
+			if (eventFlag & (1 << 22)) {
+				eventFlag = (eventFlag & (~(1 << 22)));
+			}
 			upsAuxRelayOff();
 			upsMainRelayOn();
+		}
+		else if(!invCfState && !upsMainRelayState){
+			eventFlag = (eventFlag | (1 << 23));
 		}
 	} else {
 		upsMainRelayOff();
@@ -1432,11 +1535,7 @@ enum contactorStatus PhysicalFailFaultFinder() {
 
 	/*If Physical Contactor failure (short or weld happened)*/
 	uint8_t conductingContactorCount = 0;
-	for (int i = 0; i < 7; i++) {
-		if ((contactorStatus & (1 << i))) {
-			conductingContactorCount++;
-		}
-	}
+	conductingContactorCount = getLiveContactorCount();
 
 	if (conductingContactorCount > 3) {
 		return DANGER;
@@ -1505,6 +1604,43 @@ void phaseLastStoringValue() {
 
 }
 
+void espMessageManagement() {
+
+	if ((userAckFlag & (1 << 0))) {
+		if ((eventFlag & (1 << 22))) {
+			if (!healthyRphase && !yrAuxRelayState && !brAuxRelayState) {
+				lastRcur = 0;
+				lastRpow = 0;
+			}
+			if (!healthyYphase && !ryAuxRelayState && !byAuxRelayState) {
+				lastYcur = 0;
+				lastYpow = 0;
+			}
+			if (!healthyBphase && !rbAuxRelayState && !ybAuxRelayState) {
+				lastBcur = 0;
+				lastBpow = 0;
+			}
+
+			eventFlag = (eventFlag & (~(1 << 22)));
+		}
+		if((eventFlag & (1<< 23))){
+			lastRcur = 0;
+			lastYcur = 0;
+			lastBcur = 0;
+			lastRpow = 0;
+			lastYpow = 0;
+			lastBpow = 0;
+			eventFlag = (eventFlag & (~(1 << 23)));
+		}
+	userAckFlag &= ~(1UL << 0);
+
+	} else if (((getLiveContactorCount()) == 3) && (eventFlag & (1 << 22))) {
+		eventFlag = (eventFlag & (~(1 << 22)));
+	} else if((eventFlag & (1<< 23)) && ((healthyRphase && rMainRelayState) || (healthyYphase && yMainRelayState) || (healthyBphase && bMainRelayState))){
+		eventFlag = (eventFlag & (~(1 << 23)));
+	}
+
+}
 
 /* USER CODE END 0 */
 
@@ -1594,7 +1730,7 @@ int main(void)
 
 
 //  This is event noting to manage the logs for restart
-  eventFlag = (eventFlag | (1<<16));
+  eventFlag = (eventFlag | (1<<31));
 
   /* USER CODE END 2 */
 
@@ -1636,6 +1772,8 @@ int main(void)
 		phaseLastStoringValue();
 
 	  	SwitchoverManagement();
+
+	  	espMessageManagement();
 
 
 
@@ -1777,22 +1915,36 @@ int main(void)
 
 
 		if (eventWriteIndex >= 0) {
-			memcpy(&structTemp[0], &headerEventSend, 1);
-			memcpy(&structTemp[1], &arrEvent[0], sizeof(arrEvent[0]));
-			HAL_UART_Transmit(&huart3, (uint8_t*) &structTemp,sizeof(structTemp), 100);
+			structTemp[0] = EVENT_SEND_HEADER1;
+			structTemp[1] = EVENT_SEND_HEADER2;
+			structTemp[2] = EVENT_PAYLOAD_LEN;
 
-			for (uint8_t i = 0; i < eventWriteIndex; i++) {
-				arrEvent[i] = arrEvent[i + 1];
+			uint32_t evTime = (uint32_t) arrEvent[0].carryEventTime;   // time_t is 8 bytes here, send 4
+			uint32_t evFlag = arrEvent[0].carryEventFlag;
+			memcpy(&structTemp[3], &evTime, 4);
+			memcpy(&structTemp[7], &evFlag, 4);
+
+			uint8_t sum = 0;
+			for (uint8_t i = 2; i < (EVENT_FRAME_LEN - 1); i++) {
+				sum += structTemp[i];
 			}
-			eventWriteIndex--;
+			structTemp[EVENT_FRAME_LEN - 1] = (uint8_t) ~sum;
+
+			// Remove the event from the queue only if it really went out
+			if (HAL_UART_Transmit(&huart3, structTemp, EVENT_FRAME_LEN, 100) == HAL_OK) {
+				for (uint8_t i = 0; i < eventWriteIndex; i++) {
+					arrEvent[i] = arrEvent[i + 1];
+				}
+				eventWriteIndex--;
+			}
 
 
 		}
 
-		if (eventFlag & (1U << 16)) {
+		if (eventFlag & (1U << 31)) {
 			// printf("Restart happened !\r\n");
 			//This is event noting to manage the logs
-			eventFlag = (eventFlag & (~(1U << 16)));
+			eventFlag = (eventFlag & (~(1U << 31)));
 		}
 
 		/*End of testing*/
